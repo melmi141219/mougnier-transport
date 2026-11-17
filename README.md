@@ -113,6 +113,7 @@ Important : ne jamais revenir à une ancienne version de la plateforme tant que 
 - **Conteneurs** : colle le lien de suivi MSC et saisis la date d'arrivée prévue. Les relances de solde apparaissent 10 jours avant.
 - **Clients** : versements (un reçu numéroté est créé à chaque fois), pénalités de retard, contrat.
 - Pour que WhatsApp s'ouvre sur le bon compte, connecte le WhatsApp Business (077 22 99 98) sur WhatsApp Web dans le navigateur.
+- **Mot de passe oublié** : l'administrateur change celui d'un autre compte dans **Comptes**. Pour le sien, dans PowerShell, dans le dossier du projet : `node scripts/changer-mot-de-passe.js admin`. Le nouveau mot de passe est demandé au clavier (rien ne s'affiche) et les sessions ouvertes du compte sont fermées.
 
 ## Sauvegardes
 
