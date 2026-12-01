@@ -9,6 +9,7 @@ docs/
 src/vues/documents/signature-eric.png
 # Vrais prix d'achat et envois au fournisseur, et les tests qui vérifient ces montants : restent sur le PC
 scripts/prix-reels.js
+scripts/controle-avant-envoi.js
 tests/marges.test.js
 tests/partenaires-soldes.test.js
 tests/partenaires-etancheite.test.js
