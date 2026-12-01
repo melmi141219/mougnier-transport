@@ -48,7 +48,8 @@ export function actionsDuJour(db, aujourdhui) {
         // après l'arrivée, c'est le message d'arrivée qui porte le montant
         personnel({ ...base, type: 'relance_solde', titre: `${client.nom} — solde avant l’arrivée du ${ct.numero}` },
           msgSolde({ nom: client.nom, vehicules: voitures(l.vehiculeIds), navire: ct.navire, eta: ct.eta, montant: l.reste,
-            douaneAPrevoir: ligne('douane', ct.id)?.reste ?? 0 }));
+            douaneAPrevoir: ligne('douane', ct.id)?.reste ?? 0,
+            douaneComprise: compte.vehicules.filter(v => l.vehiculeIds.includes(v.id)).every(v => v.mode === 'unique') }));
       } else if (l.type === 'douane' && l.etat === 'exigible' && !derniere('douane', id, ct.id)) {
         personnel({ ...base, type: 'douane', titre: `${client.nom} — douane, conteneur ${ct.numero}` },
           msgDouane({ nom: client.nom, vehicules: voitures(l.vehiculeIds), montant: l.reste, adresse }));

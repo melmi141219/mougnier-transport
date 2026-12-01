@@ -32,6 +32,7 @@ test('10 jours avant : seul Fabrice est à relancer, pour 3 500 000', async () =
   assert.match(a[0].message, /3 500 000 F/);
   assert.match(a[0].message, /10\/12\/2026/);
   assert.match(a[0].message, /Kia K5/);
+  assert.match(a[0].message, /Ce montant comprend la douane : il n'y aura rien d'autre à payer\./); // forfait, paiement unique
   assert.equal(a[0].telephoneManquant, true); // pas de numéro dans les données de départ
   assert.equal(a[0].lien, null);
   await s.fermer();
@@ -45,6 +46,7 @@ test('la relance de solde annonce aussi la douane à prévoir', async () => {
   assert.deepEqual([a.type, a.montant], ['relance_solde', 3924000]);
   assert.match(a.message, /3 924 000 F/);
   assert.match(a.message, /1 980 000 F pour la douane/);
+  assert.doesNotMatch(a.message, /comprend la douane/); // paiement en deux fois : la douane vient après
   await s.fermer();
 });
 

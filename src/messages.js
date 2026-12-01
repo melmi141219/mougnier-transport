@@ -5,12 +5,13 @@ import { fcfa, dateFr } from './format.js';
 const leurs = vehicules => vehicules.length > 1 ? `vos véhicules (${vehicules.join(', ')})` : `votre véhicule (${vehicules[0]})`;
 const majuscule = texte => texte[0].toUpperCase() + texte.slice(1);
 
-export function msgSolde({ nom, vehicules, navire, eta, montant, douaneAPrevoir }) {
+// douaneComprise : le client paie tout en une fois (forfait ou prix unique), le solde contient déjà la douane.
+export function msgSolde({ nom, vehicules, navire, eta, montant, douaneAPrevoir, douaneComprise = false }) {
   return `Bonjour ${nom}, ici MOUGNIER TRANSPORT. ${majuscule(leurs(vehicules))} ${vehicules.length > 1 ? 'arrivent' : 'arrive'} à Libreville vers le ${dateFr(eta)}`
     + `${navire ? `, à bord du navire ${navire}` : ''}. Merci de régler le solde de ${fcfa(montant)} avant cette date.`
     + (douaneAPrevoir > 0
       ? ` À prévoir ensuite : ${fcfa(douaneAPrevoir)} pour la douane, à nous apporter dès que notre transitaire aura terminé les démarches.`
-      : '')
+      : douaneComprise ? " Ce montant comprend la douane : il n'y aura rien d'autre à payer." : '')
     + ' Merci de votre confiance.';
 }
 

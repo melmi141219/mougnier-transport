@@ -13,6 +13,12 @@ test('msgSolde donne le solde et la douane à prévoir', () => {
     /douane/);
 });
 
+test('msgSolde dit que la douane est comprise quand le client paie tout en une fois', () => {
+  const base = { nom: 'Fabrice', vehicules: ['Kia K5'], navire: 'X', eta: '2026-12-10', montant: 3500000, douaneAPrevoir: 0 };
+  assert.match(msgSolde({ ...base, douaneComprise: true }), /3 500 000 F avant cette date\. Ce montant comprend la douane : il n'y aura rien d'autre à payer\. Merci/);
+  assert.doesNotMatch(msgSolde(base), /comprend la douane/);
+});
+
 test('les messages s’accordent quand le client a plusieurs voitures dans le conteneur', () => {
   const deux = ['Hyundai i30', 'Hyundai i30'];
   assert.match(msgSolde({ nom: 'Gaston', vehicules: deux, navire: 'X', eta: '2026-12-10', montant: 1, douaneAPrevoir: 0 }),
