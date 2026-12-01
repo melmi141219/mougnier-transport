@@ -28,7 +28,7 @@ export function actionsDuJour(db, aujourdhui) {
   for (const { id } of db.prepare('SELECT id FROM clients ORDER BY nom').all()) {
     const compte = compteClient(db, id, aujourdhui);
     const { client } = compte;
-    const voitures = ids => compte.vehicules.filter(v => ids.includes(v.id)).map(libelleVoiture).join(', ');
+    const voitures = ids => compte.vehicules.filter(v => ids.includes(v.id)).map(libelleVoiture);
     const ligne = (type, conteneurId) => compte.lignes.find(l => l.type === type && l.conteneurId === conteneurId);
     const personnel = (action, message) => {
       const lien = lienWhatsApp(client.telephone, message);
@@ -67,7 +67,7 @@ export function actionsDuJour(db, aujourdhui) {
       if (ct.date_arrivee && !derniere('arrivee', id, ct.id)) {
         const reste = ligne('solde', ct.id)?.reste ?? 0;
         personnel({ type: 'prevenir_arrivee', conteneurId: ct.id, montant: reste, titre: `${client.nom} — prévenir de l’arrivée du ${ct.numero}` },
-          msgArrivee({ nom: client.nom, vehicules: aBord.map(libelleVoiture).join(', '), dateArrivee: ct.date_arrivee, montant: reste, delaiJours }));
+          msgArrivee({ nom: client.nom, vehicules: aBord.map(libelleVoiture), dateArrivee: ct.date_arrivee, montant: reste, delaiJours }));
       }
       // comme pour la remise : le solde, la douane de ce conteneur et toutes les pénalités du client
       const toutPaye = compte.lignes.filter(l => l.type === 'penalite' || l.conteneurId === ct.id).every(l => l.etat === 'payee');

@@ -1,8 +1,12 @@
 // Textes WhatsApp. Rien n'est envoyé d'ici : la plateforme les affiche, Eric les envoie.
 import { fcfa, dateFr } from './format.js';
 
+// vehicules : la liste des libellés. Les phrases s'accordent : « votre véhicule (A) » ou « vos véhicules (A, B) ».
+const leurs = vehicules => vehicules.length > 1 ? `vos véhicules (${vehicules.join(', ')})` : `votre véhicule (${vehicules[0]})`;
+const majuscule = texte => texte[0].toUpperCase() + texte.slice(1);
+
 export function msgSolde({ nom, vehicules, navire, eta, montant, douaneAPrevoir }) {
-  return `Bonjour ${nom}, ici MOUGNIER TRANSPORT. Votre véhicule (${vehicules}) arrive à Libreville vers le ${dateFr(eta)}`
+  return `Bonjour ${nom}, ici MOUGNIER TRANSPORT. ${majuscule(leurs(vehicules))} ${vehicules.length > 1 ? 'arrivent' : 'arrive'} à Libreville vers le ${dateFr(eta)}`
     + `${navire ? `, à bord du navire ${navire}` : ''}. Merci de régler le solde de ${fcfa(montant)} avant cette date.`
     + (douaneAPrevoir > 0
       ? ` À prévoir ensuite : ${fcfa(douaneAPrevoir)} pour la douane, à nous apporter dès que notre transitaire aura terminé les démarches.`
@@ -11,15 +15,15 @@ export function msgSolde({ nom, vehicules, navire, eta, montant, douaneAPrevoir 
 }
 
 export function msgArrivee({ nom, vehicules, dateArrivee, montant, delaiJours }) {
-  return `Bonjour ${nom}, bonne nouvelle : votre véhicule (${vehicules}) est arrivé à Libreville le ${dateFr(dateArrivee)}.`
+  return `Bonjour ${nom}, bonne nouvelle : ${leurs(vehicules)} ${vehicules.length > 1 ? 'sont arrivés' : 'est arrivé'} à Libreville le ${dateFr(dateArrivee)}.`
     + (montant > 0 ? ` Il reste ${fcfa(montant)} à régler sous ${delaiJours} jours.` : ' Votre solde est réglé.')
     + ' Nous vous prévenons dès que le dédouanement est terminé.';
 }
 
 export function msgDouane({ nom, vehicules, montant, adresse }) {
-  return `Bonjour ${nom}, notre transitaire a terminé les démarches pour votre véhicule (${vehicules}).`
+  return `Bonjour ${nom}, notre transitaire a terminé les démarches pour ${leurs(vehicules)}.`
     + ` Merci d'apporter ${fcfa(montant)} pour la douane dans nos locaux${adresse ? ` : ${adresse}` : ''}.`
-    + ' Le véhicule vous est remis dès réception.';
+    + (vehicules.length > 1 ? ' Les véhicules vous sont remis dès réception.' : ' Le véhicule vous est remis dès réception.');
 }
 
 export function msgRetard({ nom, montant, depuis, malus }) {
