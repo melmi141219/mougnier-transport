@@ -25,7 +25,7 @@ const REGLAGES_PAR_DEFAUT = {
 
 // [table, colonne, définition (INTEGER par défaut)] : une colonne NOT NULL doit avoir une valeur par défaut.
 const COLONNES_AJOUTEES = [
-  ['commandes', 'delai_jours'], ['conteneurs', 'frais_coree_won'],
+  ['commandes', 'delai_jours'], ['conteneurs', 'frais_coree_won'], ['conteneurs', 'fret_usd'],
   ['vehicules', 'achat_reel_won'], ['vehicules', 'achat_reel_fcfa'], ['vehicules', 'transport_reel'],
   ['versements_fournisseur', 'destinataire', "TEXT NOT NULL DEFAULT 'fournisseur' CHECK (destinataire IN ('fournisseur','transporteur'))"],
 ];

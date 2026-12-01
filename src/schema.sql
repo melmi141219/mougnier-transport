@@ -17,7 +17,9 @@ CREATE TABLE IF NOT EXISTS conteneurs (
   lien_suivi TEXT, date_depart TEXT, eta TEXT, date_arrivee TEXT,
   date_facture TEXT, facture_transitaire INTEGER, notes TEXT,
   -- frais réels payés en Corée pour ce conteneur (chargement, cartes grises, stickers, kilométrage) : page Marges, admin seulement
-  frais_coree_won INTEGER);
+  frais_coree_won INTEGER,
+  -- fret réel de ce conteneur en dollars (lu sur le BIETC) ; vide = fret habituel des réglages : page Marges, admin seulement
+  fret_usd INTEGER);
 CREATE TABLE IF NOT EXISTS eta_historique (
   id INTEGER PRIMARY KEY, conteneur_id INTEGER NOT NULL REFERENCES conteneurs(id),
   ancienne TEXT, nouvelle TEXT, modifie_le TEXT NOT NULL, par TEXT NOT NULL);

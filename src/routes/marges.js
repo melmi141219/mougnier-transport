@@ -27,7 +27,7 @@ export function routesMarges(app, { db, horloge }) {
     const t = taux();
     const c = couts();
     const lignes = db.prepare(`
-      SELECT v.*, c.nom AS client_nom, ct.numero AS ct_numero, ct.frais_coree_won AS ct_frais,
+      SELECT v.*, c.nom AS client_nom, ct.numero AS ct_numero, ct.frais_coree_won AS ct_frais, ct.fret_usd AS ct_fret,
         (SELECT COALESCE(SUM(r.montant), 0) FROM ristournes r WHERE r.vehicule_id = v.id AND r.annule = 0) AS ristournes FROM vehicules v
       LEFT JOIN clients c ON c.id = v.client_id LEFT JOIN conteneurs ct ON ct.id = v.conteneur_id
       WHERE v.annulee = 0 ORDER BY ct.numero IS NULL, ct.numero, v.id`).all();
@@ -37,8 +37,9 @@ export function routesMarges(app, { db, horloge }) {
     const voitures = lignes.map(v => {
       const nb = v.conteneur_id ? aBord(v.conteneur_id) : VOITURES_PREVUES;
       const origine = v.transport_reel != null ? 'saisi' : !v.conteneur_id ? `prévision : ${nb} voitures`
-        : `conteneur de ${nb} voitures${v.ct_frais != null ? ', frais réels' : ''}`;
-      return { ...v, origine, m: margeVehicule(v, t, transportReelDetail({ ...c, nbVoitures: nb, fraisConteneurWon: v.ct_frais ?? null })) };
+        : `conteneur de ${nb} voitures${v.ct_fret != null ? ', fret réel' : ''}${v.ct_frais != null ? ', frais réels' : ''}`;
+      const detail = transportReelDetail({ ...c, fretUsd: v.ct_fret ?? c.fretUsd, nbVoitures: nb, fraisConteneurWon: v.ct_frais ?? null });
+      return { ...v, origine, m: margeVehicule(v, t, detail) };
     });
     const ventes = voitures.filter(v => v.type === 'vente');
     const completes = ventes.filter(v => v.m.complet);
@@ -91,6 +92,8 @@ export function routesMarges(app, { db, horloge }) {
         ${numero ? html`<form method="post" action="/marges/conteneurs/${groupe[0].conteneur_id}" class="actions">
           <label for="frais-${groupe[0].conteneur_id}">Frais réels payés en Corée pour ce conteneur (wons)</label>
           <input id="frais-${groupe[0].conteneur_id}" name="frais_coree_won" value="${groupe[0].ct_frais ?? ''}" placeholder="chargement + cartes grises + stickers + km">
+          <label for="fret-${groupe[0].conteneur_id}">Fret réel (USD)</label>
+          <input id="fret-${groupe[0].conteneur_id}" name="fret_usd" value="${groupe[0].ct_fret ?? ''}" placeholder="vide : ${c.fretUsd} habituels">
           <button class="bouton secondaire petit">OK</button></form>` : ''}
         <div class="defile"><table>
           <thead><tr><th>Voiture</th><th class="montant">Prix client</th><th class="montant">Achat réel</th><th class="montant">Transport</th>
@@ -165,11 +168,16 @@ export function routesMarges(app, { db, horloge }) {
     res.redirect(302, '/marges');
   });
 
-  // Total réellement payé en Corée pour un conteneur (hors matelas et autres marchandises). Vide = tarif habituel.
+  // Total réellement payé en Corée pour un conteneur (hors matelas et autres marchandises), et son fret réel. Vide = tarif habituel.
   app.post('/marges/conteneurs/:id', exigerAdmin, (req, res) => {
     const id = entier(req.params.id);
     if (!id || !db.prepare('SELECT 1 FROM conteneurs WHERE id = ?').get(id)) throw new Refus(404, 'Ce conteneur n’existe pas.');
-    db.prepare('UPDATE conteneurs SET frais_coree_won = ? WHERE id = ?').run(montantFacultatif(req.body.frais_coree_won, 'Frais en Corée'), id);
+    const fret = montantFacultatif(req.body.fret_usd, 'Fret réel');
+    // un zéro de trop ou des francs CFA recopiés du BIETC fausseraient toutes les marges du conteneur
+    if (fret !== null && !(fret >= 500 && fret <= 30000))
+      throw new Refus(400, 'Fret réel : écrivez le montant en dollars, entre 500 et 30 000 (par exemple 4 200).');
+    db.prepare('UPDATE conteneurs SET frais_coree_won = ?, fret_usd = ? WHERE id = ?').run(
+      montantFacultatif(req.body.frais_coree_won, 'Frais en Corée'), fret, id);
     res.redirect(302, '/marges');
   });
 
