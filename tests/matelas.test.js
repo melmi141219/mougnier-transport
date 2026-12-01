@@ -62,6 +62,36 @@ test('annuler une vente : admin seulement, le stock revient', async () => {
   await s.fermer();
 });
 
+test('enregistrer une arrivée de matelas : le stock en mer augmente, sans doublon, saisie contrôlée', async () => {
+  const { s } = await prep();
+  const ct = s.db.prepare("SELECT id FROM conteneurs WHERE numero = 'TSTU0000001'").get().id; // 35 deux places, aucun trois places
+  const arrivee = (extra = {}) => ({ conteneur_id: String(ct), type: '3', quantite: '4', ...extra });
+  assert.equal((await s.post('/matelas/arrivages', arrivee(), s.collab)).status, 302);
+  assert.deepEqual(resume(stockMatelas(s.db))[2], ['3', 9, 0, 0]); // 5 + 4 en mer
+  assert.equal((await s.post('/matelas/arrivages', arrivee(), s.collab)).status, 400); // déjà enregistré pour ce conteneur
+  for (const mauvais of [{ quantite: '0' }, { quantite: 'quatre' }, { type: '4' }, { conteneur_id: '999' }, { conteneur_id: '' }])
+    assert.equal((await s.post('/matelas/arrivages', arrivee({ type: '1', ...mauvais }), s.collab)).status, 400, JSON.stringify(mauvais));
+  assert.equal(s.db.prepare('SELECT COUNT(*) n FROM matelas_arrivages WHERE conteneur_id = ?').get(ct).n, 2);
+  assert.equal((await s.post('/matelas/arrivages', arrivee(), s.george)).status, 403); // un partenaire n'y touche pas
+  const page = await (await s.get('/matelas', s.collab)).text();
+  assert.match(page, /<td>TSTU0000001<\/td><td>3 places<\/td><td class="montant">4<\/td>/);
+  await s.fermer();
+});
+
+test('retirer une arrivée de matelas : administrateur seulement, et jamais sous les matelas déjà vendus', async () => {
+  const { s, arriver } = await prep();
+  arriver('TSTU0000002'); // 4 une place, 14 deux places, 3 trois places arrivés
+  await s.post('/matelas/ventes', vente(), s.collab); // 2 deux places vendus
+  const ligne = type => s.db.prepare("SELECT a.id FROM matelas_arrivages a JOIN conteneurs c ON c.id = a.conteneur_id WHERE c.numero = 'TSTU0000002' AND a.type = ?").get(type).id;
+  assert.equal((await s.post(`/matelas/arrivages/${ligne('3')}/retirer`, {}, s.collab)).status, 403);
+  assert.equal((await s.post(`/matelas/arrivages/${ligne('2')}/retirer`, {}, s.admin)).status, 409); // 2 vendus dépendent de cette arrivée
+  assert.deepEqual(resume(stockMatelas(s.db))[1], ['2', 54, 12, 2]);
+  assert.equal((await s.post(`/matelas/arrivages/${ligne('3')}/retirer`, {}, s.admin)).status, 302);
+  assert.deepEqual(resume(stockMatelas(s.db))[2], ['3', 2, 0, 0]);
+  assert.equal((await s.post('/matelas/arrivages/999/retirer', {}, s.admin)).status, 404);
+  await s.fermer();
+});
+
 test('le coût d’achat et la marge des matelas ne se voient que sur la page Marges', async () => {
   const { s, arriver } = await prep();
   arriver('TSTU0000002');
