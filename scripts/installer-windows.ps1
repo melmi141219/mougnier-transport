@@ -40,6 +40,12 @@ Write-Host "Base de donnees : $Donnees"
 Write-Host "Fichiers        : $Fichiers"
 Write-Host "Sauvegardes     : $Sauvegardes"
 New-Item -ItemType Directory -Force $App, $Donnees, $Fichiers, $Journaux, $Sauvegardes | Out-Null
+# Sous la racine de C:\, C:\MT heriterait de "Utilisateurs authentifies : Modification" et "Utilisateurs : Lecture" :
+# n'importe quel compte du PC lirait la base et changerait le programme. Seuls les administrateurs, SYSTEM et ce compte y ont acces.
+# Ce compte garde Modification : mettre-a-jour.ps1 et les taches S4U (sans elevation) continuent de fonctionner.
+$MonSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+icacls (Split-Path -Parent $Racine) /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' "*${MonSid}:(OI)(CI)M" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Droits de C:\MT non poses (icacls, code $LASTEXITCODE)." }
 
 # Le serveur doit etre arrete pendant la copie du programme.
 Stop-ScheduledTask -TaskName 'MT Transport - serveur' -ErrorAction SilentlyContinue

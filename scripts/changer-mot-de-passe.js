@@ -1,10 +1,11 @@
 // Change le mot de passe d'un compte, par exemple quand l'administrateur a oublié le sien :
 //   node scripts/changer-mot-de-passe.js <identifiant>
-// Le nouveau mot de passe est demandé au clavier et ne s'affiche pas. Les sessions ouvertes du compte sont fermées.
+// Le nouveau mot de passe est demandé au clavier et ne s'affiche pas. Les sessions ouvertes du compte sont fermées,
+// et ses appareils connus oubliés.
 import readline from 'node:readline';
 import { config } from '../src/config.js';
 import { ouvrirBase, transaction } from '../src/db.js';
-import { validerMotDePasse, hacherMotDePasse } from '../src/auth.js';
+import { validerMotDePasse, hacherMotDePasse, oublierAppareils } from '../src/auth.js';
 
 function demanderSecret(question) {
   return new Promise(resolve => {
@@ -30,6 +31,7 @@ try {
   transaction(db, () => {
     db.prepare('UPDATE utilisateurs SET mot_de_passe = ? WHERE id = ?').run(hacherMotDePasse(motDePasse), compte.id);
     db.prepare('DELETE FROM sessions WHERE utilisateur_id = ?').run(compte.id);
+    oublierAppareils(db, compte.id); // un téléphone perdu ne garde pas son passe-droit
   });
   console.log(`Mot de passe de « ${identifiant} » changé. Connecte-toi avec le nouveau.`);
 } catch (erreur) {

@@ -91,8 +91,10 @@ test('une base créée avant les rôles partenaires est mise à niveau sans rien
   // Chaque table qui référence utilisateurs accepte et refuse toujours ce qu'il faut.
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(t => t.name);
   assert.deepEqual(tables.filter(t => db.prepare(`PRAGMA foreign_key_list(${t})`).all().some(cle => cle.table === 'utilisateurs')).sort(),
-    ['fichiers', 'frais_transporteur', 'offres', 'sessions'],
+    ['appareils', 'fichiers', 'frais_transporteur', 'offres', 'sessions'],
     'une autre table référence utilisateurs : vérifier ici qu’elle accepte et refuse encore ses lignes après la mise à niveau');
+  db.prepare("INSERT INTO appareils VALUES ('a1', 1, 'x')").run();
+  assert.throws(() => db.prepare("INSERT INTO appareils VALUES ('a2', 999, 'x')").run(), /FOREIGN KEY/);
   db.prepare("INSERT INTO sessions VALUES ('j3', 1, '2099-01-01')").run(); // pour un compte d'avant la mise à niveau
   db.prepare("INSERT INTO sessions VALUES ('j4', 2, '2099-01-01')").run(); // pour le compte créé après
   const offre = fournisseur => db.prepare("INSERT INTO offres (fournisseur_id, marque, modele, prix_won, cree_le) VALUES (?, 'Kia', 'K5', 1, 'x')").run(fournisseur);

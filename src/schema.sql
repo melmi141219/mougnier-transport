@@ -5,6 +5,10 @@ CREATE TABLE IF NOT EXISTS utilisateurs (
 CREATE TABLE IF NOT EXISTS sessions (
   jeton TEXT PRIMARY KEY, utilisateur_id INTEGER NOT NULL REFERENCES utilisateurs(id),
   expire_le TEXT NOT NULL);
+-- Navigateurs où un compte s'est déjà connecté (empreinte du cookie mt_appareil) : le plafond d'échecs par compte ne les bloque pas.
+CREATE TABLE IF NOT EXISTS appareils (
+  empreinte TEXT PRIMARY KEY, utilisateur_id INTEGER NOT NULL REFERENCES utilisateurs(id) ON DELETE CASCADE,
+  cree_le TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS clients (
   id INTEGER PRIMARY KEY, nom TEXT NOT NULL, telephone TEXT,

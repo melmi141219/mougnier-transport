@@ -1,7 +1,8 @@
 // Réglages de l'entreprise et comptes des utilisateurs.
 import { html, champ, choix } from '../html.js';
 import { reglage, definirReglage, transaction } from '../db.js';
-import { exigerAdmin, estPartenaire, creerUtilisateur, validerMotDePasse, hacherMotDePasse, verifierMotDePasse, fermerAutresSessions } from '../auth.js';
+import { exigerAdmin, estPartenaire, creerUtilisateur, validerMotDePasse, hacherMotDePasse, hacherMotDePasseAsync, verifierMotDePasse, fermerAutresSessions,
+  lireCookie, fermerSession, oublierAppareils, cookieNouvelAppareil, estSecurise } from '../auth.js';
 import { Refus, texte, entier } from '../saisie.js';
 
 const TEXTES = ['entreprise_tel', 'entreprise_adresse', 'adresse_locaux', 'rccm', 'nif'];
@@ -25,7 +26,7 @@ const ouRefus = action => {
   try { return action(); } catch (erreur) { throw erreur instanceof Refus ? erreur : new Refus(400, erreur.message); }
 };
 
-export function routesAdmin(app, { db }) {
+export function routesAdmin(app, { db, https }) {
   const compte = req => {
     const id = entier(req.params.id);
     const u = id && db.prepare('SELECT id, identifiant, nom, role, actif FROM utilisateurs WHERE id = ?').get(id);
@@ -103,6 +104,7 @@ export function routesAdmin(app, { db }) {
     ouRefus(() => validerMotDePasse(req.body.nouveau));
     db.prepare('UPDATE utilisateurs SET mot_de_passe = ? WHERE id = ?').run(hacherMotDePasse(req.body.nouveau), u.id);
     db.prepare('DELETE FROM sessions WHERE utilisateur_id = ?').run(u.id); // il devra se reconnecter
+    oublierAppareils(db, u.id);
     res.redirect(302, '/utilisateurs');
   });
 
@@ -113,7 +115,10 @@ export function routesAdmin(app, { db }) {
       && db.prepare("SELECT COUNT(*) AS n FROM utilisateurs WHERE role = 'admin' AND actif = 1 AND id <> ?").get(u.id).n === 0)
       throw new Refus(409, 'C’est le dernier administrateur actif : il ne peut pas être désactivé.');
     db.prepare('UPDATE utilisateurs SET actif = ? WHERE id = ?').run(actif, u.id);
-    if (!actif) db.prepare('DELETE FROM sessions WHERE utilisateur_id = ?').run(u.id);
+    if (!actif) {
+      db.prepare('DELETE FROM sessions WHERE utilisateur_id = ?').run(u.id);
+      oublierAppareils(db, u.id);
+    }
     res.redirect(302, '/utilisateurs');
   });
 
@@ -145,13 +150,37 @@ export function routesAdmin(app, { db }) {
     </form>`);
   });
 
-  app.post('/mon-mot-de-passe', (req, res) => {
+  // Quelqu'un qui a volé une session ne doit pas pouvoir deviner le mot de passe actuel en boucle : au 5e mauvais essai,
+  // CETTE session est fermée. Le compte n'est jamais bloqué : le vrai titulaire peut toujours changer son mot de passe
+  // depuis sa propre session, ce qui ferme toutes les autres.
+  const essaisMotDePasse = new Map(); // session → nombre de mauvais essais (une session dure 7 jours au plus)
+  app.post('/mon-mot-de-passe', async (req, res) => {
     const anglais = estPartenaire(req.utilisateur);
+    const session = lireCookie(req, 'mt_session');
+    const essais = (essaisMotDePasse.get(session) ?? 0) + 1;
+    essaisMotDePasse.set(session, essais); // compté avant le calcul
+    // Refusé AVANT le calcul : même envoyés d'un coup, une session ne fait jamais plus de 5 essais.
+    if (essais > 5) {
+      fermerSession(db, session);
+      return res.redirect(302, '/connexion');
+    }
     const stocke = db.prepare('SELECT mot_de_passe FROM utilisateurs WHERE id = ?').get(req.utilisateur.id).mot_de_passe;
-    if (!verifierMotDePasse(String(req.body.actuel ?? ''), stocke)) throw new Refus(400, MOT_DE_PASSE[anglais ? 'en' : 'fr'].incorrect);
+    if (!(await verifierMotDePasse(String(req.body.actuel ?? ''), stocke))) {
+      if (essais === 5) {
+        fermerSession(db, session);
+        return res.redirect(302, '/connexion');
+      }
+      throw new Refus(400, MOT_DE_PASSE[anglais ? 'en' : 'fr'].incorrect);
+    }
+    essaisMotDePasse.delete(session);
     ouRefus(() => validerMotDePasse(req.body.nouveau, anglais));
-    db.prepare('UPDATE utilisateurs SET mot_de_passe = ? WHERE id = ?').run(hacherMotDePasse(req.body.nouveau), req.utilisateur.id);
+    const nouveau = await hacherMotDePasseAsync(req.body.nouveau);
+    // Ne remplace que le mot de passe vérifié : changé entre-temps ailleurs (admin, autre appareil), on ne l'écrase pas.
+    if (!db.prepare('UPDATE utilisateurs SET mot_de_passe = ? WHERE id = ? AND mot_de_passe = ?').run(nouveau, req.utilisateur.id, stocke).changes)
+      throw new Refus(409, anglais ? 'Your password was changed in the meantime. Sign in again.' : 'Votre mot de passe a été changé entre-temps. Reconnectez-vous.');
     fermerAutresSessions(db, req); // les autres appareils devront se reconnecter
+    oublierAppareils(db, req.utilisateur.id); // et perdent leur passe-droit ; celui-ci reste reconnu
+    res.append('Set-Cookie', cookieNouvelAppareil(db, req.utilisateur.id, estSecurise(req, https)));
     res.redirect(302, '/');
   });
 }

@@ -165,12 +165,13 @@ test('droits de lecture des fichiers', async () => {
   assert.equal(lu.headers.get('x-content-type-options'), 'nosniff');
   assert.deepEqual(Buffer.from(await lu.arrayBuffer()), JPEG);
   const statut = async (id, cookie) => (await s.get(`/fichiers/${id}`, cookie)).status;
-  assert.equal(await statut(photo, s.george), 403);
-  assert.equal(await statut(photoAutre, s.ayaan), 403);  // la proposition d'un autre fournisseur
-  assert.equal(await statut(document, s.ayaan), 403);
+  // Un fichier interdit répond comme un fichier qui n'existe pas : rien ne confirme qu'il existe.
+  assert.equal(await statut(photo, s.george), 404);
+  assert.equal(await statut(photoAutre, s.ayaan), 404);  // la proposition d'un autre fournisseur
+  assert.equal(await statut(document, s.ayaan), 404);
   assert.equal(await statut(document, s.george), 200);
   assert.equal((await s.get(`/fichiers/${document}`, s.george)).headers.get('content-type'), 'application/pdf');
-  for (const cookie of [s.ayaan, s.george]) assert.equal(await statut(interne, cookie), 403);
+  for (const cookie of [s.ayaan, s.george]) assert.equal(await statut(interne, cookie), 404);
   for (const cookie of [s.admin, s.collab]) for (const id of [photo, photoAutre, document, interne]) assert.equal(await statut(id, cookie), 200);
   for (const inconnu of ['99999', 'abc', '1.5']) assert.equal(await statut(inconnu, s.admin), 404);
   await s.fermer();

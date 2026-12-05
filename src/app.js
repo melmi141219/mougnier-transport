@@ -2,7 +2,7 @@ import express from 'express';
 import { fileURLToPath } from 'node:url';
 import { aujourdHui } from './format.js';
 import { html, page, pagePartenaire } from './html.js';
-import { exigerConnexion, cloisonnerPartenaires, estPartenaire, verifierOrigine } from './auth.js';
+import { exigerConnexion, cloisonnerPartenaires, estPartenaire, verifierOrigine, estSecurise } from './auth.js';
 import { Refus } from './saisie.js';
 import { routesAuth } from './routes/auth.js';
 import { routesAujourdhui } from './routes/aujourdhui.js';
@@ -34,6 +34,8 @@ export function creerApp(db, { https = false, horloge = aujourdHui, dossierSauve
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'same-origin');
+    // Hors du PC lui-même : le navigateur ne reviendra plus jamais en http clair sur cette adresse (ignoré en http).
+    if (estSecurise(req, https)) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
     next();
   });
   app.use(express.static(DOSSIER_PUBLIC, { index: false }));
@@ -79,6 +81,9 @@ export function creerApp(db, { https = false, horloge = aujourdHui, dossierSauve
       const trop = estPartenaire(req.utilisateur) ? 'Upload too large. Nothing was saved.' : 'Envoi trop volumineux : rien n’a été enregistré.';
       return res.refuser ? res.refuser(413, trop) : res.status(413).type('text/plain').send(trop);
     }
+    // Requête mal formée refusée par Express (jeu de caractères inconnu, trop de champs…) : un refus, pas une panne.
+    // Rien dans le journal : sinon n'importe qui pourrait le remplir en boucle, jusqu'à saturer le disque.
+    if (erreur.status >= 400 && erreur.status < 500) return res.status(erreur.status).type('text/plain').send('Requête refusée. / Request refused.');
     console.error(erreur);
     const message = estPartenaire(req.utilisateur) ? 'Something went wrong. Nothing was saved.' : 'Une erreur est survenue. Rien n’a été enregistré.';
     if (res.refuser) res.refuser(500, message); else res.status(500).type('text/plain').send(message);

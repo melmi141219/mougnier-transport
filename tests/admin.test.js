@@ -88,6 +88,28 @@ test('l’admin change le mot de passe d’un compte ; chacun change le sien ave
   await s.fermer();
 });
 
+test('mon mot de passe : 5 mauvais mots de passe actuels ferment CETTE session (volée), jamais celle du vrai titulaire', async () => {
+  const s = await demarrer();
+  const connexion = await s.post('/connexion', { identifiant: 'collab', mot_de_passe: 'motdepasse-collab' });
+  const victime = connexion.headers.get('set-cookie').split(';')[0]; // une autre session du même compte
+  for (let i = 0; i < 4; i++)
+    assert.equal((await s.post('/mon-mot-de-passe', { actuel: 'faux', nouveau: 'encore-un-autre-mdp' }, s.collab)).status, 400);
+  const cinquieme = await s.post('/mon-mot-de-passe', { actuel: 'faux', nouveau: 'encore-un-autre-mdp' }, s.collab);
+  assert.deepEqual([cinquieme.status, cinquieme.headers.get('location')], [302, '/connexion']);
+  assert.equal((await s.get('/', s.collab)).status, 302); // la session qui devinait est fermée
+  assert.equal((await s.post('/mon-mot-de-passe', { actuel: 'motdepasse-collab', nouveau: 'encore-un-autre-mdp' }, victime)).status, 302); // le titulaire change son mot de passe
+  await s.fermer();
+});
+
+test('mon mot de passe : 30 essais envoyés d’un coup depuis une session volée ne trouvent pas le mot de passe actuel', async () => {
+  const s = await demarrer();
+  const essais = Array.from({ length: 30 }, (_, i) => i === 20 ? 'motdepasse-collab' : `faux-${i}`);
+  await Promise.all(essais.map(actuel => s.post('/mon-mot-de-passe', { actuel, nouveau: 'pirate-pirate-12' }, s.collab)));
+  assert.equal((await s.post('/connexion', { identifiant: 'collab', mot_de_passe: 'pirate-pirate-12' })).status, 401); // inchangé
+  assert.equal((await s.post('/connexion', { identifiant: 'collab', mot_de_passe: 'motdepasse-collab' })).status, 302);
+  await s.fermer();
+});
+
 test('comptes : l’admin supprime un compte qui n’a jamais servi, pas un compte qui a laissé des traces', async () => {
   const s = await demarrer();
   await s.post('/utilisateurs', { identifiant: 'larry', nom: 'MOUGNIER', role: 'collaborateur', mot_de_passe: 'motdepasse-larry' }, s.admin);

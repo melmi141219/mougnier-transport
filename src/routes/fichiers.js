@@ -44,9 +44,9 @@ export function routesFichiers(app, { db, dossierFichiers }) {
     const id = /^\d{1,9}$/.test(req.params.id) ? entier(req.params.id) : null;
     const trouve = id && lireFichier(db, dossierFichiers, id);
     const anglais = estPartenaire(req.utilisateur);
-    if (!trouve) return res.refuser(404, anglais ? 'This file does not exist.' : 'Ce fichier n’existe pas.');
-    if (!peutLire(db, req.utilisateur, trouve.ligne))
-      return res.refuser(403, anglais ? 'You do not have access to this file.' : 'Vous n’avez pas accès à ce fichier.');
+    // Interdit ou absent : même réponse, pour ne pas confirmer qu'un fichier existe.
+    if (!trouve || !peutLire(db, req.utilisateur, trouve.ligne))
+      return res.refuser(404, anglais ? 'This file does not exist.' : 'Ce fichier n’existe pas.');
     res.set({
       'Content-Type': trouve.ligne.type_mime,
       'Content-Disposition': disposition(trouve.ligne.nom_origine),
