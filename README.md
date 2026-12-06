@@ -75,16 +75,15 @@ Deux réglages pour que la plateforme reste joignable après une coupure de cour
 
 Mise en place le 11 novembre 2026. La plateforme s'ouvre depuis n'importe quel appareil, sans Tailscale, à l'adresse **https://transport.mougniertech.com**.
 
-- **Deux portes.** D'abord Cloudflare demande une adresse e-mail autorisée et envoie un code par mail (valable 24 heures sur l'appareil). Ensuite vient la page de connexion de la plateforme, avec l'identifiant et le mot de passe habituels.
+- **Une seule porte, depuis le 6 décembre 2026 : l'identifiant et le mot de passe de la plateforme**, comme un site normal. Le code par e-mail de Cloudflare (Cloudflare Access) est désactivé, parce que les partenaires n'ont pas tous une adresse e-mail. La règle « Ouvert a tous - connexion par la plateforme » (action Bypass, Everyone) laisse passer tout le monde jusqu'à la page de connexion.
+- **Protections de la connexion** (audit de sécurité du 02/12/2026, trois tours de vérification) : un visiteur est bloqué 15 minutes après 5 faux mots de passe sur un identifiant ou 20 au total ; un compte n'accepte plus les navigateurs inconnus après 30 échecs en 15 minutes, d'où qu'ils viennent ; **un navigateur où le compte s'est déjà connecté (« appareil connu ») et Tailscale passent toujours**, pour qu'un inconnu ne puisse pas empêcher le titulaire d'entrer. Une session dure 7 jours. Changer un mot de passe ou désactiver un compte fait oublier ses appareils connus.
+- **Remettre le code par e-mail** (en cas d'attaque, ou si tous ont une adresse) : Tableau de bord Cloudflare → **Zero Trust** → **Contrôles d'accès** → **Applications** → **MOUGNIER TRANSPORT** → supprimer la politique « Ouvert a tous - connexion par la plateforme ». La politique « Acces MOUGNIER TRANSPORT » (adresses e-mail autorisées) reprend alors la main.
 - **Les données restent sur le PC.** Le service Windows « Cloudflared agent » relie le PC au tunnel « mt-srv01-transport » du compte Cloudflare ; il démarre avec Windows. Le PC doit rester allumé.
 - **Installé par** `scripts\installer-tunnel.cmd` (double-clic, réponse « Oui » à Windows). À relancer seulement si le tunnel est recréé.
 
-Autoriser quelqu'un (ta femme, Ayaan, George…) :
+Autoriser quelqu'un (ta femme, Ayaan, George…) : lui créer son compte page **Comptes**, avec le bon rôle, et lui envoyer l'adresse, puis séparément son identifiant et son mot de passe.
 
-1. Tableau de bord Cloudflare → **Zero Trust** → **Contrôles d'accès** → **Applications** → **MOUGNIER TRANSPORT** → politique **« Acces MOUGNIER TRANSPORT »** → ajouter son adresse e-mail.
-2. Lui créer son compte sur la plateforme, page **Comptes**, avec le bon rôle.
-
-Retirer quelqu'un : enlever son adresse de la politique, et désactiver son compte dans **Comptes**.
+Retirer quelqu'un : désactiver son compte dans **Comptes** (ses sessions et ses appareils connus sont effacés).
 
 Couper l'accès public d'urgence : dans Windows, **Services** → « Cloudflared agent » → **Arrêter** (ou supprimer la route du tunnel dans Cloudflare). L'accès par Tailscale reste possible.
 
@@ -94,10 +93,9 @@ Ayaan (fournisseur) et George (transporteur) ont chacun un espace en anglais. Ay
 
 Leur ouvrir l'accès :
 
-1. Page **Comptes** : créer `ayaan` avec le rôle **Fournisseur**, et `george` avec le rôle **Transporteur**, chacun avec un mot de passe d'au moins 10 caractères.
-2. Cloudflare : ajouter leur adresse e-mail à la politique « Acces MOUGNIER TRANSPORT » (partie « Adresse publique » ci-dessus).
-3. Leur envoyer séparément l'adresse https://transport.mougniertech.com, puis l'identifiant et le mot de passe. Ils pourront changer leur mot de passe en cliquant sur leur nom.
-4. Avant de les envoyer, essayer soi-même : passer le code Cloudflare avec ta propre adresse, se connecter avec le compte `ayaan`, regarder ce qu'il voit, puis se déconnecter. Pareil avec `george`.
+1. Page **Comptes** : créer `ayaan` avec le rôle **Fournisseur**, et `george` avec le rôle **Transporteur**, chacun avec un mot de passe d'au moins 10 caractères (`george` existe depuis le 01/12/2026).
+2. Leur envoyer séparément l'adresse https://transport.mougniertech.com, puis l'identifiant et le mot de passe. Ils pourront changer leur mot de passe en cliquant sur leur nom.
+3. Avant de les envoyer, essayer soi-même : se connecter avec le compte `ayaan`, regarder ce qu'il voit, puis se déconnecter. Pareil avec `george`.
 
 Côté Eric :
 

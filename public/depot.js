@@ -41,7 +41,7 @@ async function envoyer(adresse, fichier) {
   try {
     reponse = await fetch(adresse, { method: 'POST', body: corps, headers: { 'Content-Type': type, 'X-Nom-Fichier': encodeURIComponent(nom) } });
   } catch {
-    throw new Error(TEXTES.reseau); // par exemple la porte de Cloudflare qui redemande le code
+    throw new Error(TEXTES.reseau); // réseau coupé, ou la page de Cloudflare si sa porte est remise
   }
   // Session expirée : le serveur renvoie vers la page de connexion, que fetch suit comme une réussite.
   if (reponse.redirected && new URL(reponse.url).pathname === '/connexion') throw new Error(TEXTES.session);
