@@ -95,7 +95,7 @@ export function msgPointCompte({ client, vehicules, penalites = [], lignes, recu
   const nb = vehicules.length;
   const paragraphes = [
     `Bonjour ${client.nom}, ici MOUGNIER TRANSPORT. Voici le point sur ${nb > 1 ? `vos ${nb} véhicules` : nb ? 'votre véhicule' : 'votre compte'}.`,
-    recu > 0 ? `Vous avez déjà versé ${fcfa(recu)}, merci${fraisEnvoi > 0 && fraisEnvoi < recu ? ` : ${fcfa(fraisEnvoi)} de frais d'envoi et ${fcfa(recu - fraisEnvoi)} d'avance sur vos véhicules` : ''}.${regles.length ? ` ${regles.join(' ')}` : ''}` : regles.join(' '),
+    recu > 0 ? `Vous avez déjà versé ${fcfa(recu)}, merci${fraisEnvoi > 0 && fraisEnvoi < recu ? ` : ${fcfa(fraisEnvoi)} de frais d'envoi et ${fcfa(recu - fraisEnvoi)} d'avance${nb > 1 ? ' sur vos véhicules' : nb ? ' sur votre véhicule' : ''}` : ''}.${regles.length ? ` ${regles.join(' ')}` : ''}` : regles.join(' '),
     reste === 0 ? "Votre compte est à jour : il n'y a rien à payer pour le moment." : '',
     dus.length ? `Reste à régler :\n${liste(dus)}` : '',
     douanes.length ? `${dus.length ? 'À prévoir ensuite pour la douane' : 'Il reste la douane'}, à nous apporter dès que notre transitaire aura terminé les démarches :\n${liste(douanes)}` : '',

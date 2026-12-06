@@ -75,6 +75,8 @@ test('relance : frais d’envoi et avance détaillés quand les versements en co
   const m = msgPointCompte(compteClient(s.db, id, s.aujourdhui));
   assert.match(m, /Vous avez déjà versé 6 500 000 F, merci : 585 000 F de frais d'envoi et 5 915 000 F d'avance sur vos véhicules\./);
   assert.match(m, /En tout, il vous reste 13 344 000 F à payer/); // le reste ne change pas
+  // Une seule voiture : « votre véhicule »
+  assert.match(msgPointCompte(compteClient(s.db, idClient(s, 'Brigitte'), s.aujourdhui)), /270 000 F de frais d'envoi et 3 000 000 F d'avance sur votre véhicule\./);
   await s.fermer();
 });
 
