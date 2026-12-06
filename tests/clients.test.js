@@ -134,6 +134,53 @@ test('annuler une voiture (admin) la sort du solde ; réaffecter la déplace che
   await s.fermer();
 });
 
+test('préparer une relance : le point du compte à copier ou à ouvrir dans WhatsApp', async () => {
+  const s = await demarrer({ donnees: true });
+  const carole = idClient(s, 'Carole Mba');
+  assert.match(await (await s.get('/clients/' + carole, s.collab)).text(), new RegExp(`href="/clients/${carole}/relance"`));
+  for (const cookie of [s.collab, s.admin]) {
+    const r = await s.get(`/clients/${carole}/relance`, cookie);
+    assert.equal(r.status, 200);
+    const t = await r.text();
+    assert.match(t, /Vous avez déjà versé 6 500 000 F/);
+    assert.match(t, /13 344 000 F/);
+    assert.match(t, /data-copier="Bonjour Carole Mba/);
+    assert.match(t, /numéro WhatsApp manquant/);
+    assert.doesNotMatch(t, /wa\.me/);
+  }
+  await s.post('/clients/' + carole, { nom: 'Carole Mba', telephone: '066 00 00 11' }, s.collab);
+  const t = await (await s.get(`/clients/${carole}/relance`, s.collab)).text();
+  assert.match(t, /href="https:\/\/wa\.me\/24166000011\?text=Bonjour%20Carole%20Mba/);
+  assert.doesNotMatch(t, /numéro WhatsApp manquant/);
+  for (const cookie of [s.ayaan, s.george]) {
+    const r = await s.get(`/clients/${carole}/relance`, cookie);
+    assert.equal(r.status, 403);
+    assert.doesNotMatch(await r.text(), /Carole|6 500 000/);
+  }
+  assert.equal((await s.get('/clients/9999/relance', s.collab)).status, 404);
+  await s.fermer();
+});
+
+test('préparer une relance : un malus déjà appliqué n’est pas annoncé une seconde fois', async () => {
+  const s = await demarrer({ donnees: true });
+  const delphine = idClient(s, 'Delphine');
+  assert.equal((await s.post(`/commandes/${commandeDe(s, 'Delphine')}/contrat`, {}, s.admin)).status, 302); // clause de malus signée
+  s.db.prepare("UPDATE conteneurs SET date_arrivee = '2026-11-01', date_facture = '2026-11-05' WHERE id = 2").run();
+  s.db.prepare("INSERT INTO relances (type, client_id, conteneur_id, ligne, envoye_le, par) VALUES ('douane', ?, 2, 'douane', '2026-11-05', 'eric')").run(delphine);
+  s.aujourdhui = '2026-11-25';
+  const message = async () => (await (await s.get(`/clients/${delphine}/relance`, s.admin)).text());
+  assert.match(await message(), /0,5 % par jour de retard s\S{1,6}applique : 45 200 F à ce jour/);
+  await s.post(`/clients/${delphine}/malus`, { conteneur_id: 2, ligne: 'douane', montant: 20000 }, s.admin);
+  let t = await message();
+  assert.match(t, /– Malus de retard : 20 000 F/);
+  assert.match(t, /s\S{1,6}applique : 25 200 F à ce jour/);
+  await s.post(`/clients/${delphine}/malus`, { conteneur_id: 2, ligne: 'douane', montant: 25200 }, s.admin);
+  t = await message();
+  assert.match(t, /– Malus de retard : 45 200 F/);
+  assert.doesNotMatch(t, /par jour de retard/);
+  await s.fermer();
+});
+
 test('client ou voiture inconnus : page 404', async () => {
   const s = await demarrer();
   for (const chemin of ['/clients/9999', '/vehicules/9999', '/clients/abc']) assert.equal((await s.get(chemin, s.collab)).status, 404, chemin);

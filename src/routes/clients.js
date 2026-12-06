@@ -1,7 +1,8 @@
 import { html, champ, choix } from '../html.js';
 import { compteClient } from '../compte.js';
 import { fcfa, dateFr } from '../format.js';
-import { numeroWhatsApp } from '../telephone.js';
+import { numeroWhatsApp, lienWhatsApp } from '../telephone.js';
+import { msgPointCompte } from '../messages.js';
 import { exigerAdmin } from '../auth.js';
 import { Refus, texte, entier, dateFacultative, parmi } from '../saisie.js';
 import { ETATS, LIGNES, libelleStatut, libelleVoiture } from '../libelles.js';
@@ -129,6 +130,7 @@ export function routesClients(app, { db, horloge }) {
         <tr class="total"><td>${compte.credit ? 'Crédit du client' : 'Reste à payer'}</td>
           <td class="montant">${fcfa(compte.credit || compte.reste)}</td></tr>
       </table></div>
+      <p class="actions"><a class="bouton secondaire" href="/clients/${client.id}/relance">Préparer une relance</a></p>
 
       <h2>Commandes et voitures</h2>
       ${commandes.map(cmd => html`<section class="carte">
@@ -191,6 +193,24 @@ export function routesClients(app, { db, horloge }) {
       ${req.utilisateur.role === 'admin' ? html`<form method="post" action="/clients/${client.id}/supprimer" data-confirmer="Supprimer ce client ?">
         <button class="bouton danger">Supprimer ce client</button></form>` : ''}
     `, { actif: '/clients' });
+  });
+
+  // Le point du compte à envoyer au client à tout moment, pas seulement 10 jours avant l'arrivée. Rien ne part d'ici.
+  app.get('/clients/:id/relance', (req, res) => {
+    const client = trouver(req);
+    const message = msgPointCompte(compteClient(db, client.id, horloge()));
+    const lien = lienWhatsApp(client.telephone, message);
+    res.page(`Relance — ${client.nom}`, html`
+      <p class="note">Le message reprend le compte du client à ce jour. Relisez-le avant de l’envoyer : rien ne part tout seul.</p>
+      <section class="carte">
+        <p class="message">${message}</p>
+        <div class="actions">
+          ${lien ? html`<a class="bouton" href="${lien}" target="_blank" rel="noopener">Ouvrir WhatsApp</a>`
+            : html`<span class="etat retard">numéro WhatsApp manquant</span> <a href="/clients/${client.id}">Compléter la fiche</a>`}
+          <button type="button" class="bouton secondaire" data-copier="${message}">Copier le message</button>
+        </div>
+      </section>
+      <p class="actions"><a href="/clients/${client.id}">Retour à la fiche</a></p>`, { actif: '/clients' });
   });
 
   app.post('/clients/:id', (req, res) => {

@@ -1,5 +1,6 @@
 // Textes WhatsApp. Rien n'est envoyé d'ici : la plateforme les affiche, Eric les envoie.
 import { fcfa, dateFr } from './format.js';
+import { libelleVoiture } from './libelles.js';
 
 // vehicules : la liste des libellés. Les phrases s'accordent : « votre véhicule (A) » ou « vos véhicules (A, B) ».
 const leurs = vehicules => vehicules.length > 1 ? `vos véhicules (${vehicules.join(', ')})` : `votre véhicule (${vehicules[0]})`;
@@ -40,6 +41,69 @@ export function msgRistourne({ nom, vehicules, montant, reste }) {
     + ` Nous vous faisons bénéficier d'une ristourne de ${fcfa(montant)}.`
     + (reste > 0 ? ` Il vous reste ${fcfa(reste)} à régler.` : ' Votre compte est soldé.')
     + ' Merci de votre confiance.';
+}
+
+// Point du compte, à envoyer à tout moment : ce qui est versé, les voitures réglées, ce qui reste à payer,
+// échéance par échéance, puis la douane qui viendra ensuite. compte : le résultat de compteClient.
+export function msgPointCompte({ client, vehicules, penalites = [], lignes, recu, reste }) {
+  const voitures = l => vehicules.filter(v => l.vehiculeIds.includes(v.id));
+  const noms = liste => liste.map(libelleVoiture).join(', ');
+  // La douane se paie à part seulement en deux paiements ; au forfait ou en paiement unique, elle est dans le solde.
+  const douaneAPart = v => v.mode === 'deux' && v.prix.douane > 0;
+  const douaneDue = v => douaneAPart(v) && lignes.some(d => d.type === 'douane' && d.reste > 0 && d.vehiculeIds.includes(v.id));
+  const ou = l => {
+    const ct = voitures(l)[0]?.conteneur;
+    if (!ct) return 'conteneur à venir';
+    return `conteneur ${ct.numero}, ${ct.date_arrivee ? `arrivé le ${dateFr(ct.date_arrivee)}`
+      : ct.eta ? `arrivée vers le ${dateFr(ct.eta)}` : "date d'arrivée à venir"}`;
+  };
+  // une douane facturée par le transitaire se paie maintenant ; avant, elle est seulement à prévoir
+  const douaneAPayer = l => l.type === 'douane' && ['exigible', 'en_retard'].includes(l.etat);
+  const quand = l => l.etat === 'en_retard' ? `, en retard depuis le ${dateFr(l.enRetardDepuis)}`
+    : l.etat === 'exigible' ? ', à régler dès maintenant'
+    : l.type === 'solde' ? (l.exigibleLe ? `, avant le ${dateFr(l.exigibleLe)}` : ", avant l'arrivée") : '';
+  const liste = items => items.map(([texte]) => `– ${texte}`).join('\n')
+    + (items.length > 1 ? `\nSoit ${fcfa(items.reduce((s, [, montant]) => s + montant, 0))}.` : '');
+
+  const reglees = (liste, ct, horsDouane) => {
+    const regle = liste.length > 1 ? 'réglés' : 'réglé';
+    return `${majuscule(leurs(liste.map(libelleVoiture)))}${ct ? ` du conteneur ${ct.numero}` : ''} ${liste.length > 1 ? 'sont' : 'est'}`
+      + (horsDouane ? ` ${regle}, hors douane.` : ` entièrement ${regle}.`);
+  };
+  const regles = lignes.filter(l => l.type === 'solde' && l.montant > 0 && l.reste === 0).flatMap(l => {
+    const ct = voitures(l)[0]?.conteneur, horsDouane = voitures(l).filter(douaneDue), entieres = voitures(l).filter(v => !douaneDue(v));
+    return [horsDouane.length ? reglees(horsDouane, ct, true) : '', entieres.length ? reglees(entieres, ct, false) : ''].filter(Boolean);
+  });
+
+  const dus = lignes.filter(l => l.reste > 0 && l.type !== 'penalite' && (l.type === 'solde' || douaneAPayer(l))).map(l => {
+    const comprises = l.type === 'solde' ? voitures(l).filter(v => !douaneAPart(v)) : [];
+    const comprise = !comprises.length ? '' : comprises.length === voitures(l).length ? ', douane comprise' : `, douane comprise pour ${noms(comprises)}`;
+    const quoi = l.type === 'douane' ? `Douane, ${noms(voitures(l).filter(douaneAPart))}` : noms(voitures(l));
+    return [`${quoi} (${ou(l)}) : ${fcfa(l.reste)}${comprise}${quand(l)}`, l.reste];
+  });
+  const penalitesDues = lignes.filter(l => l.type === 'penalite' && l.reste > 0);
+  const natures = new Set(penalitesDues.map(l => penalites.find(p => p.id === l.penaliteId)?.nature));
+  const totalPenalites = penalitesDues.reduce((s, l) => s + l.reste, 0);
+  if (totalPenalites > 0) dus.push([`${!natures.has('malus') ? 'Pénalités de retard' : natures.size === 1 ? 'Malus de retard' : 'Pénalités et malus de retard'} : ${fcfa(totalPenalites)}`, totalPenalites]);
+  const douanes = lignes.filter(l => l.type === 'douane' && l.reste > 0 && !douaneAPayer(l))
+    .map(l => [`${noms(voitures(l).filter(douaneAPart))} (${ou(l)}) : ${fcfa(l.reste)}`, l.reste]);
+  // Même règle que malusRestant : un malus appliqué est devenu une pénalité, il ne s'annonce plus en plus.
+  const malusApplique = l => penalites.filter(p => p.nature === 'malus' && p.ligne === l.type && p.conteneur_id === l.conteneurId)
+    .reduce((s, p) => s + p.montant, 0);
+  const malusDuJour = lignes.filter(l => l.type !== 'penalite').reduce((s, l) => s + Math.max(0, (l.malus ?? 0) - malusApplique(l)), 0);
+
+  const nb = vehicules.length;
+  const paragraphes = [
+    `Bonjour ${client.nom}, ici MOUGNIER TRANSPORT. Voici le point sur ${nb > 1 ? `vos ${nb} véhicules` : nb ? 'votre véhicule' : 'votre compte'}.`,
+    recu > 0 ? `Vous avez déjà versé ${fcfa(recu)}, merci.${regles.length ? ` ${regles.join(' ')}` : ''}` : regles.join(' '),
+    reste === 0 ? "Votre compte est à jour : il n'y a rien à payer pour le moment." : '',
+    dus.length ? `Reste à régler :\n${liste(dus)}` : '',
+    douanes.length ? `${dus.length ? 'À prévoir ensuite pour la douane' : 'Il reste la douane'}, à nous apporter dès que notre transitaire aura terminé les démarches :\n${liste(douanes)}` : '',
+    dus.length && douanes.length ? `En tout, il vous reste ${fcfa(reste)} à payer, douane comprise.` : '',
+    malusDuJour > 0 ? `Comme prévu à l'article 5 du contrat, un malus de 0,5 % par jour de retard s'applique : ${fcfa(malusDuJour)} à ce jour, en plus de ces montants.` : '',
+    'Merci de votre confiance.',
+  ];
+  return paragraphes.filter(Boolean).join('\n\n');
 }
 
 // Messages de groupe : jamais de montant dû, jamais de nom de client.

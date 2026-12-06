@@ -1,6 +1,80 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { msgSolde, msgArrivee, msgDouane, msgRetard, msgGroupeDepart, msgGroupeArrivee, msgCatalogue } from '../src/messages.js';
+import { msgSolde, msgArrivee, msgDouane, msgRetard, msgGroupeDepart, msgGroupeArrivee, msgCatalogue, msgPointCompte } from '../src/messages.js';
+import { ouvrirBase } from '../src/db.js';
+import { chargerDonnees } from '../scripts/charger-donnees.js';
+import { compteClient } from '../src/compte.js';
+
+const compteExemple = nom => {
+  const db = ouvrirBase(':memory:');
+  chargerDonnees(db, { date: '2026-11-10' });
+  return compteClient(db, db.prepare('SELECT id FROM clients WHERE nom = ?').get(nom).id, '2026-11-10');
+};
+
+test('msgPointCompte : déjà versé, voiture réglée, reste avant l’arrivée, douane à prévoir et total', () => {
+  const m = msgPointCompte(compteExemple('Carole Mba'));
+  assert.match(m, /^Bonjour Carole Mba, ici MOUGNIER TRANSPORT\. Voici le point sur vos 3 véhicules\.\n\n/);
+  assert.match(m, /Vous avez déjà versé 6 500 000 F, merci\./);
+  assert.match(m, /Votre véhicule \(Hyundai Maxcruz 2017\) du conteneur TSTU0000003 est réglé, hors douane\./);
+  assert.match(m, /Reste à régler :\n– Hyundai i30 GDI simple, Hyundai i30 GDI simple \(conteneur à venir\) : 6 689 000 F, avant l'arrivée\n/);
+  assert.match(m, /À prévoir ensuite pour la douane, à nous apporter dès que notre transitaire aura terminé les démarches :\n/);
+  assert.match(m, /– Hyundai Maxcruz 2017 \(conteneur TSTU0000003, date d'arrivée à venir\) : 3 025 000 F\n– Hyundai i30 GDI simple, Hyundai i30 GDI simple \(conteneur à venir\) : 3 630 000 F\nSoit 6 655 000 F\./);
+  assert.match(m, /En tout, il vous reste 13 344 000 F à payer, douane comprise\.\n\nMerci de votre confiance\.$/);
+});
+
+test('msgPointCompte : un seul solde, douane comprise quand le client paie tout en une fois', () => {
+  const m = msgPointCompte(compteExemple('Lucien'));
+  assert.match(m, /Voici le point sur votre véhicule\./);
+  assert.match(m, /Vous avez déjà versé 2 000 000 F, merci\./);
+  assert.match(m, /– Chevrolet Aveo LS 2015 \(conteneur à venir\) : 1 600 000 F, douane comprise, avant l'arrivée/);
+  assert.doesNotMatch(m, /transitaire|En tout|Soit/);
+});
+
+test('msgPointCompte : un compte soldé le dit, sans rien réclamer', () => {
+  const m = msgPointCompte(compteExemple('Gaston'));
+  assert.match(m, /Voici le point sur votre compte\.\n\nVous avez déjà versé 4 850 000 F, merci\.\n\nVotre compte est à jour : il n'y a rien à payer pour le moment\./);
+  assert.doesNotMatch(m, /Reste à régler/);
+});
+
+test('msgPointCompte : date d’arrivée prévue, retard, douane à payer, pénalités et malus', () => {
+  const fabrice = compteExemple('Fabrice');
+  fabrice.vehicules[0].conteneur.eta = '2026-12-20';
+  fabrice.lignes[0] = { ...fabrice.lignes[0], etat: 'a_venir', exigibleLe: '2026-12-20' };
+  assert.match(msgPointCompte(fabrice), /– Kia K5 2017 \(conteneur TSTU0000003, arrivée vers le 20\/12\/2026\) : 3 500 000 F, douane comprise, avant le 20\/12\/2026/);
+
+  const conteneur = { numero: 'TSTU0000009', eta: '2026-11-28', date_arrivee: '2026-12-01' };
+  const m = msgPointCompte({
+    client: { nom: 'Fabrice' }, recu: 0, reste: 4050000,
+    vehicules: [{ id: 1, marque: 'Kia', modele: 'K5', mode: 'deux', prix: { forfait: false, douane: 1000000 }, conteneur }],
+    penalites: [{ id: 7, nature: 'magasinage', ligne: null, conteneur_id: 9, montant: 50000 }],
+    lignes: [
+      { type: 'solde', conteneurId: 9, vehiculeIds: [1], montant: 3000000, reste: 3000000, etat: 'en_retard', exigibleLe: '2026-12-01', enRetardDepuis: '2026-12-11', malus: 150000 },
+      { type: 'douane', conteneurId: 9, vehiculeIds: [1], montant: 1000000, reste: 1000000, etat: 'exigible', exigibleLe: '2026-12-05', malus: 0 },
+      { type: 'penalite', conteneurId: null, vehiculeIds: [], penaliteId: 7, montant: 50000, reste: 50000, etat: 'exigible', exigibleLe: '2026-12-15', malus: 0 },
+    ],
+  });
+  assert.doesNotMatch(m, /déjà versé|À prévoir|En tout/);
+  assert.match(m, /– Kia K5 \(conteneur TSTU0000009, arrivé le 01\/12\/2026\) : 3 000 000 F, en retard depuis le 11\/12\/2026\n/);
+  assert.match(m, /– Douane, Kia K5 \(conteneur TSTU0000009, arrivé le 01\/12\/2026\) : 1 000 000 F, à régler dès maintenant\n/);
+  assert.match(m, /– Pénalités de retard : 50 000 F\nSoit 4 050 000 F\./); // pas de « malus » : celui-ci n'a pas été appliqué
+  assert.match(m, /Comme prévu à l'article 5 du contrat, un malus de 0,5 % par jour de retard s'applique : 150 000 F à ce jour, en plus de ces montants\./);
+});
+
+test('msgPointCompte : la douane se dit voiture par voiture, sans la réclamer pour une voiture au forfait', () => {
+  const db = ouvrirBase(':memory:');
+  chargerDonnees(db, { date: '2026-11-10' });
+  const alice = db.prepare("SELECT id FROM clients WHERE nom = 'Alice'").get().id;
+  // l'Avante passe au forfait (douane comprise) dans une commande en deux paiements, avec la Santa Fe dans le même conteneur
+  db.prepare("UPDATE vehicules SET conteneur_id = 2, forfait = CASE modele WHEN 'Avante' THEN 4000000 END WHERE client_id = ?").run(alice);
+  let m = msgPointCompte(compteClient(db, alice, '2026-11-10'));
+  assert.match(m, /– Hyundai Avante, Hyundai Santa Fe \(conteneur TSTU0000003, date d'arrivée à venir\) : 4 924 000 F, douane comprise pour Hyundai Avante, avant l'arrivée\n/);
+  assert.match(m, /démarches :\n– Hyundai Santa Fe \(conteneur TSTU0000003, date d'arrivée à venir\) : 2 530 000 F\n/);
+  db.prepare(`INSERT INTO mouvements (client_id, sens, montant, date, mode, saisi_par, saisi_le)
+    VALUES (?, 'entree', 4924000, '2026-11-10', 'especes', 'essai', '2026-11-10')`).run(alice);
+  m = msgPointCompte(compteClient(db, alice, '2026-11-10'));
+  assert.match(m, /Votre véhicule \(Hyundai Santa Fe\) du conteneur TSTU0000003 est réglé, hors douane\. Votre véhicule \(Hyundai Avante\) du conteneur TSTU0000003 est entièrement réglé\./);
+  assert.match(m, /Il reste la douane, à nous apporter dès que notre transitaire aura terminé les démarches :\n– Hyundai Santa Fe \(conteneur TSTU0000003, date d'arrivée à venir\) : 2 530 000 F\n/);
+});
 
 test('msgSolde donne le solde et la douane à prévoir', () => {
   const m = msgSolde({ nom: 'Alice', vehicules: ['Hyundai Avante'], navire: 'MSC KOREA III', eta: '2026-12-10', montant: 3758000, douaneAPrevoir: 3960000 });
