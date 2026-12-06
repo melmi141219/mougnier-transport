@@ -2,7 +2,7 @@
 import { html, champ, choix } from '../html.js';
 import { reglage, definirReglage, transaction } from '../db.js';
 import { exigerAdmin, estPartenaire, creerUtilisateur, validerMotDePasse, hacherMotDePasse, hacherMotDePasseAsync, verifierMotDePasse, fermerAutresSessions,
-  lireCookie, fermerSession, oublierAppareils, cookieNouvelAppareil, estSecurise } from '../auth.js';
+  jetonSession, fermerSession, oublierAppareils, cookieNouvelAppareil, estSecurise } from '../auth.js';
 import { Refus, texte, entier } from '../saisie.js';
 
 const TEXTES = ['entreprise_tel', 'entreprise_adresse', 'adresse_locaux', 'rccm', 'nif'];
@@ -101,7 +101,7 @@ export function routesAdmin(app, { db, https }) {
 
   app.post('/utilisateurs/:id/mot-de-passe', exigerAdmin, (req, res) => {
     const u = compte(req);
-    ouRefus(() => validerMotDePasse(req.body.nouveau));
+    ouRefus(() => validerMotDePasse(req.body.nouveau, false, u.identifiant));
     db.prepare('UPDATE utilisateurs SET mot_de_passe = ? WHERE id = ?').run(hacherMotDePasse(req.body.nouveau), u.id);
     db.prepare('DELETE FROM sessions WHERE utilisateur_id = ?').run(u.id); // il devra se reconnecter
     oublierAppareils(db, u.id);
@@ -156,7 +156,7 @@ export function routesAdmin(app, { db, https }) {
   const essaisMotDePasse = new Map(); // session → nombre de mauvais essais (une session dure 7 jours au plus)
   app.post('/mon-mot-de-passe', async (req, res) => {
     const anglais = estPartenaire(req.utilisateur);
-    const session = lireCookie(req, 'mt_session');
+    const session = jetonSession(req, https);
     const essais = (essaisMotDePasse.get(session) ?? 0) + 1;
     essaisMotDePasse.set(session, essais); // compté avant le calcul
     // Refusé AVANT le calcul : même envoyés d'un coup, une session ne fait jamais plus de 5 essais.
@@ -173,12 +173,12 @@ export function routesAdmin(app, { db, https }) {
       throw new Refus(400, MOT_DE_PASSE[anglais ? 'en' : 'fr'].incorrect);
     }
     essaisMotDePasse.delete(session);
-    ouRefus(() => validerMotDePasse(req.body.nouveau, anglais));
+    ouRefus(() => validerMotDePasse(req.body.nouveau, anglais, req.utilisateur.identifiant));
     const nouveau = await hacherMotDePasseAsync(req.body.nouveau);
     // Ne remplace que le mot de passe vérifié : changé entre-temps ailleurs (admin, autre appareil), on ne l'écrase pas.
     if (!db.prepare('UPDATE utilisateurs SET mot_de_passe = ? WHERE id = ? AND mot_de_passe = ?').run(nouveau, req.utilisateur.id, stocke).changes)
       throw new Refus(409, anglais ? 'Your password was changed in the meantime. Sign in again.' : 'Votre mot de passe a été changé entre-temps. Reconnectez-vous.');
-    fermerAutresSessions(db, req); // les autres appareils devront se reconnecter
+    fermerAutresSessions(db, req, https); // les autres appareils devront se reconnecter
     oublierAppareils(db, req.utilisateur.id); // et perdent leur passe-droit ; celui-ci reste reconnu
     res.append('Set-Cookie', cookieNouvelAppareil(db, req.utilisateur.id, estSecurise(req, https)));
     res.redirect(302, '/');

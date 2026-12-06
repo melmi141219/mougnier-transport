@@ -56,9 +56,23 @@ export function routesAujourdhui(app, { db, horloge, dossierSauvegardes }) {
       Vérifiez la tâche « MT Transport - sauvegarde » dans le Planificateur de tâches.</p>`;
   };
 
+  // Quelqu'un a essayé des mots de passe en série sur un compte, ces 7 derniers jours (heure réelle, pas l'horloge
+  // des tests : c'est un événement de sécurité, pas une échéance).
+  const heureLibreville = iso => new Date(iso).toLocaleString('fr-FR', { timeZone: 'Africa/Libreville', dateStyle: 'short', timeStyle: 'short' });
+  const alerteConnexions = utilisateur => {
+    if (utilisateur.role !== 'admin') return '';
+    const comptes = db.prepare(`SELECT identifiant, COUNT(*) AS fois, MAX(heure) AS derniere FROM alertes_connexion
+      WHERE heure > ? GROUP BY identifiant ORDER BY derniere DESC`).all(new Date(Date.now() - 7 * 86400000).toISOString());
+    return comptes.map(c => html`<p class="alerte">Quelqu’un essaie des mots de passe sur le compte « ${c.identifiant} » :
+      30 mots de passe faux en 15 minutes, ${c.fois > 1 ? `${c.fois} fois cette semaine, ` : ''}la dernière le ${heureLibreville(c.derniere)}.
+      Les navigateurs inconnus attendent ; les appareils déjà connus et Tailscale passent toujours.
+      Si son mot de passe est faible, que le titulaire le change lui-même dans « Mon mot de passe », depuis un appareil déjà connu.
+      Pas depuis Comptes pendant l’attaque : cela efface ses appareils connus, et il ne pourrait plus entrer.</p>`);
+  };
+
   app.get('/', (req, res) => {
     const actions = actionsDuJour(db, horloge());
-    res.page('Aujourd’hui', html`${alerteSauvegarde(req.utilisateur)}${actions.length
+    res.page('Aujourd’hui', html`${alerteConnexions(req.utilisateur)}${alerteSauvegarde(req.utilisateur)}${actions.length
       ? SECTIONS.map(([type, titre]) => {
         const groupe = actions.filter(a => a.type === type);
         return groupe.length ? html`<h2>${titre} (${groupe.length})</h2>${groupe.map(carte)}` : '';

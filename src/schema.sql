@@ -129,3 +129,7 @@ CREATE TABLE IF NOT EXISTS fichiers (
   type_mime TEXT NOT NULL, taille INTEGER NOT NULL,
   offre_id INTEGER REFERENCES offres(id), piece_id INTEGER REFERENCES pieces(id),
   depose_par INTEGER NOT NULL REFERENCES utilisateurs(id), depose_le TEXT NOT NULL, supprime_le TEXT);
+-- Comptes sur lesquels quelqu'un a essayé 30 mots de passe faux en 15 minutes : affiché à l'administrateur sur
+-- Aujourd'hui. Une ligne au plus par compte et par quart d'heure, effacée après 30 jours.
+CREATE TABLE IF NOT EXISTS alertes_connexion (
+  id INTEGER PRIMARY KEY, heure TEXT NOT NULL, identifiant TEXT NOT NULL);

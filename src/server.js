@@ -1,3 +1,4 @@
+import './fils.js'; // en premier : voir le fichier
 import fs from 'node:fs';
 import { config } from './config.js';
 import { ouvrirBase } from './db.js';

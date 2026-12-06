@@ -2,7 +2,7 @@ import express from 'express';
 import { fileURLToPath } from 'node:url';
 import { aujourdHui } from './format.js';
 import { html, page, pagePartenaire } from './html.js';
-import { exigerConnexion, cloisonnerPartenaires, estPartenaire, verifierOrigine, estSecurise } from './auth.js';
+import { exigerConnexion, cloisonnerPartenaires, estPartenaire, verifierOrigine, verifierHote, estSecurise } from './auth.js';
 import { Refus } from './saisie.js';
 import { routesAuth } from './routes/auth.js';
 import { routesAujourdhui } from './routes/aujourdhui.js';
@@ -34,10 +34,16 @@ export function creerApp(db, { https = false, horloge = aujourdHui, dossierSauve
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'same-origin');
+    // Ni caméra, ni micro, ni position pour la page ; aucune fenêtre d'un autre site ne garde la main sur elle ;
+    // aucun autre site n'intègre ses fichiers.
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     // Hors du PC lui-même : le navigateur ne reviendra plus jamais en http clair sur cette adresse (ignoré en http).
     if (estSecurise(req, https)) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
     next();
   });
+  app.use(verifierHote);
   app.use(express.static(DOSSIER_PUBLIC, { index: false }));
   app.use((req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); }); // pages avec des montants
   app.use(express.urlencoded({ extended: false, limit: '200kb' }));
@@ -46,7 +52,7 @@ export function creerApp(db, { https = false, horloge = aujourdHui, dossierSauve
 
   routesAuth(app, contexte);
 
-  app.use(exigerConnexion(db));
+  app.use(exigerConnexion(db, https));
   app.use((req, res, next) => {
     const anglais = estPartenaire(req.utilisateur); // tout ce qu'un partenaire lit est en anglais, dans sa mise en page
     res.page = (titre, contenu, { actif = '', statut = 200 } = {}) =>

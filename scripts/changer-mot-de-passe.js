@@ -26,7 +26,7 @@ try {
   const compte = db.prepare('SELECT id FROM utilisateurs WHERE identifiant = ?').get(identifiant);
   if (!compte) throw new Error(`aucun compte « ${identifiant} ».`);
   const motDePasse = await demanderSecret('Nouveau mot de passe (10 caractères au moins) : ');
-  validerMotDePasse(motDePasse);
+  validerMotDePasse(motDePasse, false, identifiant);
   if (motDePasse !== await demanderSecret('Encore une fois : ')) throw new Error('les deux saisies sont différentes.');
   transaction(db, () => {
     db.prepare('UPDATE utilisateurs SET mot_de_passe = ? WHERE id = ?').run(hacherMotDePasse(motDePasse), compte.id);

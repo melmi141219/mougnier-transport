@@ -32,14 +32,14 @@ test('le délai réglé pilote les retards', async () => {
 
 test('comptes : création par l’admin, mot de passe court refusé, identifiant unique', async () => {
   const s = await demarrer();
-  const nouveau = { identifiant: 'Marie', nom: 'Marie', role: 'collaborateur', mot_de_passe: 'motdepasse-marie' };
+  const nouveau = { identifiant: 'Marie', nom: 'Marie', role: 'collaborateur', mot_de_passe: 'pirogue-mangue-31' };
   assert.equal((await s.get('/utilisateurs', s.collab)).status, 403);
   assert.equal((await s.post('/utilisateurs', nouveau, s.collab)).status, 403);
   assert.equal((await s.post('/utilisateurs', { ...nouveau, mot_de_passe: 'court' }, s.admin)).status, 400);
   assert.equal((await s.post('/utilisateurs', { ...nouveau, role: 'patron' }, s.admin)).status, 400);
   assert.equal((await s.post('/utilisateurs', nouveau, s.admin)).status, 302);
   assert.equal((await s.post('/utilisateurs', nouveau, s.admin)).status, 400); // existe déjà
-  assert.equal((await s.post('/connexion', { identifiant: 'marie', mot_de_passe: 'motdepasse-marie' })).status, 302);
+  assert.equal((await s.post('/connexion', { identifiant: 'marie', mot_de_passe: 'pirogue-mangue-31' })).status, 302);
   assert.doesNotMatch(await (await s.get('/utilisateurs', s.admin)).text(), /scrypt\$/);
   await s.fermer();
 });
@@ -112,10 +112,10 @@ test('mon mot de passe : 30 essais envoyés d’un coup depuis une session volé
 
 test('comptes : l’admin supprime un compte qui n’a jamais servi, pas un compte qui a laissé des traces', async () => {
   const s = await demarrer();
-  await s.post('/utilisateurs', { identifiant: 'larry', nom: 'MOUGNIER', role: 'collaborateur', mot_de_passe: 'motdepasse-larry' }, s.admin);
+  await s.post('/utilisateurs', { identifiant: 'larry', nom: 'MOUGNIER', role: 'collaborateur', mot_de_passe: 'pirogue-mangue-32' }, s.admin);
   const id = identifiant => s.db.prepare('SELECT id FROM utilisateurs WHERE identifiant = ?').get(identifiant)?.id;
   const larry = id('larry');
-  await s.post('/connexion', { identifiant: 'larry', mot_de_passe: 'motdepasse-larry' }); // une session, aucune saisie
+  await s.post('/connexion', { identifiant: 'larry', mot_de_passe: 'pirogue-mangue-32' }); // une session, aucune saisie
   const page = await (await s.get('/utilisateurs', s.admin)).text();
   assert.match(page, new RegExp(`action="/utilisateurs/${larry}/supprimer"`));
   assert.doesNotMatch(page, new RegExp(`action="/utilisateurs/${s.adminId}/supprimer"`)); // jamais pour soi-même

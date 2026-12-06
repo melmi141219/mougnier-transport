@@ -1,5 +1,5 @@
 import { html, page, champ } from '../html.js';
-import { verifierMotDePasse, hacherMotDePasse, ouvrirSession, fermerSession, lireCookie, cookieSession, estSecurise,
+import { verifierMotDePasse, hacherMotDePasse, ouvrirSession, fermerSession, jetonSession, cookieSession, estSecurise,
   appareilConnu, cookieNouvelAppareil, jetonAppareil } from '../auth.js';
 
 const ESSAIS_MAX = 5;           // par identifiant ET par visiteur : un inconnu ne bloque que lui-même, jamais le vrai titulaire
@@ -47,6 +47,13 @@ export function routesAuth(app, { db, https }) {
     for (const k of carte.keys()) { if (carte.size < CLES_MAX) break; carte.delete(k); } // puis les plus anciens
     carte.set(cle, [...recents(carte, cle, maintenant), maintenant]);
   };
+  const signalerAttaque = (identifiant, maintenant) => {
+    const heure = new Date(maintenant).toISOString();
+    if (db.prepare('SELECT 1 FROM alertes_connexion WHERE identifiant = ? AND heure > ?').get(identifiant, new Date(maintenant - FENETRE_MS).toISOString())) return;
+    db.prepare('INSERT INTO alertes_connexion (heure, identifiant) VALUES (?, ?)').run(heure, identifiant);
+    db.prepare('DELETE FROM alertes_connexion WHERE heure < ?').run(new Date(maintenant - 30 * 86400000).toISOString());
+    console.warn(`${heure} connexion : ${ESSAIS_MAX_COMPTE} mots de passe faux en 15 minutes sur le compte « ${identifiant} » ; les navigateurs inconnus attendent.`);
+  };
   const oublier = (carte, cle, heure) => {
     const heures = carte.get(cle);
     const i = heures?.lastIndexOf(heure) ?? -1;
@@ -90,6 +97,9 @@ export function routesAuth(app, { db, https }) {
     noter(echecsAdresse, ip, maintenant);
     noter(echecs, paire, maintenant);
     noter(parCompte, identifiant, maintenant);
+    // Quelqu'un essaie des mots de passe sur un vrai compte : l'administrateur le voit sur Aujourd'hui (une alerte
+    // au plus par compte et par quart d'heure). Rien pour un identifiant inventé : la table resterait bornée.
+    if (utilisateur && recents(parCompte, identifiant, maintenant).length === ESSAIS_MAX_COMPTE) signalerAttaque(identifiant, maintenant);
 
     let bon;
     if (limite) calculsEnCours.set(limite, (calculsEnCours.get(limite) ?? 0) + 1);
@@ -106,14 +116,14 @@ export function routesAuth(app, { db, https }) {
     oublier(echecsAdresse, ip, maintenant); // réussi : ce n'était pas un échec
     oublier(parCompte, identifiant, maintenant);
     echecs.delete(paire);
-    fermerSession(db, lireCookie(req, 'mt_session')); // la session que ce navigateur remplace : sinon elle reste orpheline
+    fermerSession(db, jetonSession(req, https)); // la session que ce navigateur remplace : sinon elle reste orpheline
     res.append('Set-Cookie', cookieSession(ouvrirSession(db, utilisateur.id), securise(req)));
     if (!connu) res.append('Set-Cookie', cookieNouvelAppareil(db, utilisateur.id, securise(req)));
     res.redirect(302, '/');
   });
 
   app.post('/deconnexion', (req, res) => {
-    fermerSession(db, lireCookie(req, 'mt_session'));
+    fermerSession(db, jetonSession(req, https));
     res.setHeader('Set-Cookie', cookieSession('', securise(req)));
     res.redirect(302, '/connexion');
   });

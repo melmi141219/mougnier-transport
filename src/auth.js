@@ -1,5 +1,6 @@
 // Mots de passe (scrypt), sessions et contrôles d'accès.
 import crypto from 'node:crypto';
+import { estCourant } from './mots-de-passe-courants.js';
 
 const DUREE_SESSION_JOURS = 7; // sans la porte Cloudflare, un téléphone perdu ne reste pas connecté un mois
 // Les partenaires en Corée : ils n'atteignent que leur espace, en anglais (voir cloisonnerPartenaires).
@@ -29,13 +30,21 @@ export async function verifierMotDePasse(motDePasse, stocke) {
   return crypto.timingSafeEqual(await scrypt(motDePasse, Buffer.from(sel, 'hex'), attendu.length), attendu);
 }
 
-export function validerMotDePasse(motDePasse, anglais = false) {
+// Depuis que la connexion est la seule porte, un mot de passe que les listes d'attaque essaient en premier
+// tomberait en quelques jours : on le refuse, comme celui qui contient l'identifiant (connu de qui vise le compte).
+export function validerMotDePasse(motDePasse, anglais = false, identifiant = '') {
   if (typeof motDePasse !== 'string' || motDePasse.length < 10)
     throw new Error(anglais ? 'The password must be at least 10 characters long.' : 'Le mot de passe doit faire au moins 10 caractères.');
+  if (estCourant(motDePasse))
+    throw new Error(anglais ? 'This password is too common: choose another one, for example three unrelated words.'
+      : 'Ce mot de passe est trop courant : choisissez-en un autre, par exemple trois mots sans rapport entre eux.');
+  const id = String(identifiant ?? '').trim().toLowerCase();
+  if (id.length >= 3 && motDePasse.toLowerCase().includes(id))
+    throw new Error(anglais ? 'The password must not contain the username.' : 'Le mot de passe ne doit pas contenir l’identifiant.');
 }
 
 export function creerUtilisateur(db, { identifiant, nom, role, motDePasse }) {
-  validerMotDePasse(motDePasse);
+  validerMotDePasse(motDePasse, false, identifiant);
   const id = String(identifiant ?? '').trim().toLowerCase();
   if (!id || !String(nom ?? '').trim()) throw new Error('Identifiant et nom sont obligatoires.');
   if (!ROLES.includes(role)) throw new Error('Rôle inconnu.');
@@ -68,9 +77,9 @@ export function fermerSession(db, jeton) {
 }
 
 // Après un changement de mot de passe : seule la session de l'appareil en cours reste ouverte.
-export function fermerAutresSessions(db, req) {
+export function fermerAutresSessions(db, req, https) {
   db.prepare('DELETE FROM sessions WHERE utilisateur_id = ? AND jeton <> ?')
-    .run(req.utilisateur.id, empreinte(lireCookie(req, 'mt_session')));
+    .run(req.utilisateur.id, empreinte(jetonSession(req, https)));
 }
 
 export function lireCookie(req, nom) {
@@ -81,14 +90,28 @@ export function lireCookie(req, nom) {
   return null;
 }
 
+// En https, le cookie porte le préfixe __Host- : le navigateur refuse alors qu'un autre sous-domaine de mougniertech.com
+// le pose ou le remplace. Le PC lui-même, en http simple, garde l'ancien nom (le préfixe exige Secure).
+const nomSession = securise => (securise ? '__Host-mt_session' : 'mt_session');
+export const jetonSession = (req, https) => lireCookie(req, nomSession(estSecurise(req, https)));
+
 export function cookieSession(jeton, securise) {
-  return `mt_session=${jeton}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${jeton ? DUREE_SESSION_JOURS * 86400 : 0}${securise ? '; Secure' : ''}`;
+  return `${nomSession(securise)}=${jeton}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${jeton ? DUREE_SESSION_JOURS * 86400 : 0}${securise ? '; Secure' : ''}`;
 }
 
 // Sécurisé par défaut : seul le PC lui-même (localhost, 127.0.0.1) est servi en http simple.
 // Ne dépend donc pas de l'en-tête X-Forwarded-Proto qu'un frontal pourrait un jour oublier.
 export function estSecurise(req, https) {
   return Boolean(https) || req.get('x-forwarded-proto') === 'https' || !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(req.get('host') ?? '');
+}
+
+// Les seuls noms sous lesquels la plateforme répond : l'adresse publique (tunnel Cloudflare), Tailscale (*.ts.net,
+// qui transmet le vrai nom) et le PC lui-même. Un autre nom (une page piégée ouverte sur le PC qui fait pointer son propre
+// domaine vers 127.0.0.1) est refusé avant toute route.
+const HOTES = /^(transport\.mougniertech\.com|([a-z0-9-]+\.)+ts\.net|localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+export function verifierHote(req, res, next) {
+  if (HOTES.test(req.get('host') ?? '')) return next();
+  res.status(421).type('text/plain').send('Adresse inconnue. / Unknown address.');
 }
 
 // Appareil connu : un navigateur où ce compte s'est déjà connecté. Un cookie par compte (mt_appareil_<id>) :
@@ -114,12 +137,12 @@ export function oublierAppareils(db, utilisateurId) {
   db.prepare('DELETE FROM appareils WHERE utilisateur_id = ?').run(utilisateurId);
 }
 
-export function exigerConnexion(db) {
+export function exigerConnexion(db, https) {
   const chercher = db.prepare(`
     SELECT u.id, u.identifiant, u.nom, u.role FROM sessions s JOIN utilisateurs u ON u.id = s.utilisateur_id
     WHERE s.jeton = ? AND s.expire_le > ? AND u.actif = 1`);
   return (req, res, next) => {
-    const jeton = lireCookie(req, 'mt_session');
+    const jeton = jetonSession(req, https);
     const utilisateur = jeton ? chercher.get(empreinte(jeton), new Date().toISOString()) : null;
     if (!utilisateur) return res.redirect(302, '/connexion');
     req.utilisateur = utilisateur;
@@ -153,12 +176,14 @@ export function exigerAdmin(req, res, next) {
   next();
 }
 
-// Refuse un formulaire envoyé depuis un autre site (en plus du cookie SameSite=Strict).
+// Refuse un formulaire envoyé depuis un autre site (en plus du cookie SameSite=Strict) : même nom que l'adresse demandée,
+// et https hors du PC lui-même. X-Forwarded-Host n'est pas écouté : Cloudflare le transmet tel que le visiteur l'écrit,
+// et Tailscale donne déjà le vrai nom dans Host.
 export function verifierOrigine(req, res, next) {
   const origine = req.get('origin');
   if (req.method === 'GET' || req.method === 'HEAD' || !origine) return next();
-  let hote = null;
-  try { hote = new URL(origine).host; } catch { /* origine illisible : refus */ }
-  if (hote && (hote === req.get('host') || hote === req.get('x-forwarded-host'))) return next();
+  let url = null;
+  try { url = new URL(origine); } catch { /* origine illisible : refus */ }
+  if (url && url.host === req.get('host') && (url.protocol === 'https:' || !estSecurise(req, false))) return next();
   res.status(403).type('text/plain').send('Requête refusée : elle ne vient pas de la plateforme.');
 }
