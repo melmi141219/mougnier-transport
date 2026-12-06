@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS mouvements (
   sens TEXT NOT NULL CHECK (sens IN ('entree','sortie')),
   montant INTEGER NOT NULL CHECK (montant > 0), date TEXT NOT NULL,
   mode TEXT NOT NULL CHECK (mode IN ('especes','compte','mobile_money','cheque')),
-  reference TEXT, avec_frais INTEGER, note TEXT,
+  reference TEXT, avec_frais INTEGER, frais_envoi INTEGER, note TEXT,
   saisi_par TEXT NOT NULL, saisi_le TEXT NOT NULL,
   annule INTEGER NOT NULL DEFAULT 0, motif_annulation TEXT, annule_par TEXT, annule_le TEXT);
 CREATE TABLE IF NOT EXISTS penalites (

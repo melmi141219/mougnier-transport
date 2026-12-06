@@ -8,6 +8,11 @@ export function pourcent(montant, pb) {
   return Math.round(montant * pb / 10000);
 }
 
+// Frais d'envoi compris dans une somme versée « avec frais » : 5 450 000 = 5 000 000 envoyés + 450 000.
+export function fraisCompris(montant) {
+  return montant - Math.round(montant * 10000 / (10000 + TAUX.frais));
+}
+
 // Prix client d'une voiture. Les frais (9 %) et la douane (55 %) se calculent sur achat + transport ;
 // la douane, payée à Libreville, ne porte pas de frais.
 export function prixVehicule(v) {

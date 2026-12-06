@@ -45,7 +45,7 @@ export function msgRistourne({ nom, vehicules, montant, reste }) {
 
 // Point du compte, à envoyer à tout moment : ce qui est versé, les voitures réglées, ce qui reste à payer,
 // échéance par échéance, puis la douane qui viendra ensuite. compte : le résultat de compteClient.
-export function msgPointCompte({ client, vehicules, penalites = [], lignes, recu, reste }) {
+export function msgPointCompte({ client, vehicules, penalites = [], lignes, recu, reste, fraisEnvoi = 0 }) {
   const voitures = l => vehicules.filter(v => l.vehiculeIds.includes(v.id));
   const noms = liste => liste.map(libelleVoiture).join(', ');
   // La douane se paie à part seulement en deux paiements ; au forfait ou en paiement unique, elle est dans le solde.
@@ -95,7 +95,7 @@ export function msgPointCompte({ client, vehicules, penalites = [], lignes, recu
   const nb = vehicules.length;
   const paragraphes = [
     `Bonjour ${client.nom}, ici MOUGNIER TRANSPORT. Voici le point sur ${nb > 1 ? `vos ${nb} véhicules` : nb ? 'votre véhicule' : 'votre compte'}.`,
-    recu > 0 ? `Vous avez déjà versé ${fcfa(recu)}, merci.${regles.length ? ` ${regles.join(' ')}` : ''}` : regles.join(' '),
+    recu > 0 ? `Vous avez déjà versé ${fcfa(recu)}, merci${fraisEnvoi > 0 && fraisEnvoi < recu ? ` : ${fcfa(fraisEnvoi)} de frais d'envoi et ${fcfa(recu - fraisEnvoi)} d'avance sur vos véhicules` : ''}.${regles.length ? ` ${regles.join(' ')}` : ''}` : regles.join(' '),
     reste === 0 ? "Votre compte est à jour : il n'y a rien à payer pour le moment." : '',
     dus.length ? `Reste à régler :\n${liste(dus)}` : '',
     douanes.length ? `${dus.length ? 'À prévoir ensuite pour la douane' : 'Il reste la douane'}, à nous apporter dès que notre transitaire aura terminé les démarches :\n${liste(douanes)}` : '',

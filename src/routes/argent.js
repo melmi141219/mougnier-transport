@@ -1,13 +1,13 @@
 import { html, champ, choix } from '../html.js';
 import { transaction } from '../db.js';
 import { compteClient } from '../compte.js';
-import { prixVehicule } from '../calc.js';
+import { prixVehicule, fraisCompris } from '../calc.js';
 import { msgRistourne } from '../messages.js';
 import { lienWhatsApp } from '../telephone.js';
 import { emettreRecu } from '../documents.js';
 import { fcfa, dateFr } from '../format.js';
 import { exigerAdmin } from '../auth.js';
-import { Refus, texte, entier, montantObligatoire, dateObligatoire, parmi } from '../saisie.js';
+import { Refus, texte, entier, montantObligatoire, montantFacultatif, dateObligatoire, parmi } from '../saisie.js';
 import { MODES_PAIEMENT, NATURES_PENALITE, libelleMode, libelleNature, libelleVoiture } from '../libelles.js';
 
 // Ce qu'il reste à appliquer du malus calculé sur une échéance en retard.
@@ -43,6 +43,7 @@ export function routesArgent(app, { db, horloge }) {
 
   app.post('/clients/:id/mouvements', (req, res) => {
     const c = client(req);
+    const frais = montantFacultatif(req.body.frais_envoi, 'Frais d’envoi');
     const m = {
       client_id: c.id,
       sens: parmi(req.body.sens, ['entree', 'sortie'], 'Nature du mouvement'),
@@ -50,9 +51,13 @@ export function routesArgent(app, { db, horloge }) {
       date: dateObligatoire(req.body.date),
       mode: parmi(req.body.mode, MODES_PAIEMENT.map(([code]) => code), 'Mode de paiement'),
       reference: texte(req.body.reference, 120), note: texte(req.body.note, 300),
-      avec_frais: req.body.avec_frais === '1' ? 1 : 0,
+      avec_frais: req.body.avec_frais === '1' || frais ? 1 : 0,
       saisi_par: req.utilisateur.identifiant, saisi_le: horloge(),
     };
+    if (m.sens === 'sortie' && m.avec_frais) throw new Refus(400, 'Un remboursement ne porte pas de frais d’envoi : choisissez « Sans frais ».');
+    // Frais tapés, sinon la règle du formulaire (9 % compris dans la somme) ; inconnus (null) sans frais.
+    m.frais_envoi = m.avec_frais ? frais ?? fraisCompris(m.montant) : null;
+    if (m.frais_envoi >= m.montant) throw new Refus(400, `Les frais d’envoi doivent être plus petits que la somme reçue (${fcfa(m.montant)}).`);
     if (m.sens === 'sortie') {
       const recuNet = compteClient(db, c.id, horloge()).recu;
       if (m.montant > recuNet) throw new Refus(400, `On ne peut pas rembourser plus que ce que le client a versé (${fcfa(Math.max(0, recuNet))}).`);
@@ -66,8 +71,8 @@ export function routesArgent(app, { db, horloge }) {
     recents.set(empreinte, maintenant);
     const recu = transaction(db, () => {
       const id = Number(db.prepare(`
-        INSERT INTO mouvements (client_id, sens, montant, date, mode, reference, avec_frais, note, saisi_par, saisi_le)
-        VALUES (:client_id, :sens, :montant, :date, :mode, :reference, :avec_frais, :note, :saisi_par, :saisi_le)`).run(m).lastInsertRowid);
+        INSERT INTO mouvements (client_id, sens, montant, date, mode, reference, avec_frais, frais_envoi, note, saisi_par, saisi_le)
+        VALUES (:client_id, :sens, :montant, :date, :mode, :reference, :avec_frais, :frais_envoi, :note, :saisi_par, :saisi_le)`).run(m).lastInsertRowid);
       return m.sens === 'entree' ? emettreRecu(db, id, req.utilisateur, horloge()) : null;
     });
     res.redirect(302, recu ? `/documents/${recu.id}` : `/clients/${c.id}`);
@@ -178,7 +183,7 @@ export function sectionsArgent(db, compte, utilisateur, aujourdhui) {
         <td>${dateFr(m.date)}</td>
         <td>${m.sens === 'entree' ? 'Versement reçu' : 'Remboursement au client'}</td>
         <td class="montant">${m.sens === 'sortie' ? '−' : ''}${fcfa(m.montant)}</td>
-        <td>${libelleMode(m.mode)}${m.avec_frais ? ' — avec frais' : ''}</td>
+        <td>${libelleMode(m.mode)}${m.avec_frais ? ` — avec frais${m.frais_envoi ? `, dont ${fcfa(m.frais_envoi)} de frais` : ''}` : ''}</td>
         <td class="clair">${[m.reference, m.note].filter(Boolean).join(' — ')}${m.annule ? html` <strong>Annulé : ${m.motif_annulation}</strong>` : ''}</td>
         <td>${m.saisi_par}</td>
         <td class="clair">${m.doc_id ? html`<a href="/documents/${m.doc_id}">${m.doc_numero}</a>` : '—'}</td>
@@ -195,6 +200,7 @@ export function sectionsArgent(db, compte, utilisateur, aujourdhui) {
         ${choix('Mode de paiement', 'mode', MODES_PAIEMENT)}
         ${champ('Référence', 'reference', '', { aide: 'N° de transaction, de chèque…' })}
         ${choix('Frais de 90 000 F par million', 'avec_frais', [['0', 'Sans frais'], ['1', 'Avec frais (compris dans la somme)']])}
+        ${champ('Frais compris (F)', 'frais_envoi', '', { aide: 'Vide : 9 % calculés tout seuls. À taper seulement si les frais sont différents.' })}
         ${champ('Note', 'note')}
       </div>
       <p class="actions"><button class="bouton">Enregistrer</button></p>

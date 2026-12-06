@@ -41,6 +41,8 @@ export function compteClient(db, clientId, aujourdhui = aujourdHui()) {
   const recu = db.prepare(`
     SELECT COALESCE(SUM(CASE sens WHEN 'entree' THEN montant ELSE -montant END), 0) AS recu
     FROM mouvements WHERE client_id = ? AND annule = 0`).get(clientId).recu;
+  const fraisEnvoi = db.prepare(`
+    SELECT COALESCE(SUM(frais_envoi), 0) AS f FROM mouvements WHERE client_id = ? AND sens = 'entree' AND annule = 0`).get(clientId).f;
 
   // Une ristourne baisse ce que le client doit, comme un versement, mais ce n'est pas de l'argent reçu.
   const totalRistournes = db.prepare(
@@ -51,7 +53,7 @@ export function compteClient(db, clientId, aujourdhui = aujourdHui()) {
   const du = total + totalPenalites - totalRistournes;
 
   return {
-    client, vehicules, penalites, total, totalPenalites, totalRistournes, recu,
+    client, vehicules, penalites, total, totalPenalites, totalRistournes, recu, fraisEnvoi,
     dontDouane: vehicules.reduce((s, v) => s + v.prix.douane, 0),
     reste: Math.max(0, du - recu),
     credit: Math.max(0, recu - du),

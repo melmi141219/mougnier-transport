@@ -27,6 +27,7 @@ const REGLAGES_PAR_DEFAUT = {
 const COLONNES_AJOUTEES = [
   ['commandes', 'delai_jours'], ['conteneurs', 'frais_coree_won'], ['conteneurs', 'fret_usd'],
   ['vehicules', 'achat_reel_won'], ['vehicules', 'achat_reel_fcfa'], ['vehicules', 'transport_reel'],
+  ['mouvements', 'frais_envoi'],
   ['versements_fournisseur', 'destinataire', "TEXT NOT NULL DEFAULT 'fournisseur' CHECK (destinataire IN ('fournisseur','transporteur'))"],
 ];
 

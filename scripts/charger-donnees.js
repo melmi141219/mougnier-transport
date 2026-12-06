@@ -4,6 +4,7 @@
 import { ouvrirBase, transaction } from '../src/db.js';
 import { aujourdHui } from '../src/format.js';
 import { config } from '../src/config.js';
+import { fraisCompris } from '../src/calc.js';
 
 const M = 1000000;
 
@@ -33,10 +34,10 @@ export function chargerDonnees(db, { date = aujourdHui() } = {}) {
       statut: v.conteneur_id ? 'chargee' : 'commandee',
     });
     const insererVersement = db.prepare(`
-      INSERT INTO mouvements (client_id, sens, montant, date, mode, avec_frais, note, saisi_par, saisi_le)
-      VALUES (?, 'entree', ?, ?, ?, ?, ?, 'saisie initiale', ?)`);
+      INSERT INTO mouvements (client_id, sens, montant, date, mode, avec_frais, frais_envoi, note, saisi_par, saisi_le)
+      VALUES (?, 'entree', ?, ?, ?, ?, ?, ?, 'saisie initiale', ?)`);
     const versement = (clientId, montant, extra = {}) => insererVersement.run(
-      clientId, montant, extra.date ?? date, extra.mode ?? 'especes', extra.avecFrais ? 1 : 0,
+      clientId, montant, extra.date ?? date, extra.mode ?? 'especes', extra.avecFrais ? 1 : 0, extra.avecFrais ? fraisCompris(montant) : null,
       extra.note ?? 'saisie initiale', date);
 
     const starex = conteneur('TSTU0000001', 'BLESSAI00001', 'RESA00000001', 'MSC LANA IV - HR643A');
