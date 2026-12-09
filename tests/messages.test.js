@@ -15,11 +15,50 @@ test('msgPointCompte : déjà versé, reste avant l’arrivée, douane à prévo
   const m = msgPointCompte(compteExemple('Carole Mba'));
   assert.match(m, /^Bonjour Carole Mba, ici MOUGNIER TRANSPORT\. Voici le point sur vos 3 véhicules\.\n\n/);
   assert.match(m, /Vous avez déjà versé 6 500 000 F, merci\.\n\n/); // les prix d'achat passent d'abord : aucun solde n'est réglé
-  // Soldes : Maxcruz 5 995 000 − 3 900 000, i30 2 × (3 597 000 − 2 500 000). Le prix d'achat restant (2 400 000) sera listé par la tâche 6.
-  assert.match(m, /Reste à régler :\n– Hyundai Maxcruz 2017 \(conteneur TSTU0000003, date d'arrivée à venir\) : 2 095 000 F, avant l'arrivée\n– Hyundai i30 GDI simple, Hyundai i30 GDI simple \(conteneur à venir\) : 2 194 000 F, avant l'arrivée\nSoit 4 289 000 F\.\n/);
+  // 6 500 000 = 3 900 000 + 2 500 000 + 100 000 : il reste 2 400 000 de prix d'achat sur la 2e i30, listé en premier.
+  // Soldes : Maxcruz 5 995 000 − 3 900 000, i30 2 × (3 597 000 − 2 500 000).
+  assert.match(m, /Reste à régler :\n– Prix d’achat, Hyundai i30 GDI simple \(conteneur à venir\) : 2 400 000 F, à régler dès maintenant\n– Hyundai Maxcruz 2017 \(conteneur TSTU0000003, date d'arrivée à venir\) : 2 095 000 F, avant l'arrivée\n– Hyundai i30 GDI simple, Hyundai i30 GDI simple \(conteneur à venir\) : 2 194 000 F, avant l'arrivée\nSoit 6 689 000 F\.\n/);
   assert.match(m, /À prévoir ensuite pour la douane, à nous apporter dès que notre transitaire aura terminé les démarches :\n/);
   assert.match(m, /– Hyundai Maxcruz 2017 \(conteneur TSTU0000003, date d'arrivée à venir\) : 3 025 000 F\n– Hyundai i30 GDI simple, Hyundai i30 GDI simple \(conteneur à venir\) : 3 630 000 F\nSoit 6 655 000 F\./);
   assert.match(m, /En tout, il vous reste 13 344 000 F à payer, douane comprise\.\n\nMerci de votre confiance\.$/);
+});
+
+// Les montants des puces de « Reste à régler » et de la douane à prévoir : leur somme doit être « En tout », compte.reste.
+const sommeListee = m => [...m.matchAll(/^– .* : ([\d ]+) F/gm)].reduce((s, [, x]) => s + Number(x.replace(/ /g, '')), 0);
+
+test('msgPointCompte : la somme listée est toujours ce qui reste à payer, prix d’achat compris', () => {
+  const db = ouvrirBase(':memory:');
+  chargerDonnees(db, { date: '2026-11-10' });
+  const fabrice = db.prepare("SELECT id FROM clients WHERE nom = 'Fabrice'").get().id;
+  db.prepare("UPDATE vehicules SET a_la_commande = 4000000 WHERE modele = 'K5'").run(); // forfait : 4 000 000 dus à la commande
+  const toutEgal = jour => {
+    for (const { id } of db.prepare('SELECT id FROM clients').all()) {
+      const c = compteClient(db, id, jour);
+      assert.equal(sommeListee(msgPointCompte(c)), c.reste, `${c.client.nom} au ${jour}`);
+    }
+  };
+  toutEgal('2026-11-10');
+  // 2 000 000 versés sur les 4 000 000 dus à la commande, puis le solde de 1 500 000 avant l'arrivée
+  assert.match(msgPointCompte(compteClient(db, fabrice, '2026-11-10')), /Reste à régler :\n– À payer à la commande, Kia K5 2017 \(conteneur TSTU0000003, date d'arrivée à venir\) : 2 000 000 F, à régler dès maintenant\n– Kia K5 2017 \(conteneur TSTU0000003, date d'arrivée à venir\) : 1 500 000 F, douane comprise, avant l'arrivée\nSoit 3 500 000 F\./);
+  // conteneur arrivé et facturé (douane à payer, et à prévoir pour les autres voitures), et une pénalité
+  db.prepare("UPDATE conteneurs SET eta = '2026-12-10', date_arrivee = '2026-12-10', date_facture = '2026-12-18' WHERE numero = 'TSTU0000003'").run();
+  db.prepare("INSERT INTO penalites (client_id, nature, montant, date, saisi_par) SELECT id, 'magasinage', 75000, '2026-12-20', 'essai' FROM clients WHERE nom = 'Carole Mba'").run();
+  toutEgal('2027-01-20');
+});
+
+test('msgPointCompte : une voiture n’est réglée qu’avec son prix d’achat, même au forfait payé en entier à la commande', () => {
+  const db = ouvrirBase(':memory:');
+  chargerDonnees(db, { date: '2026-11-10' });
+  const fabrice = db.prepare("SELECT id FROM clients WHERE nom = 'Fabrice'").get().id;
+  db.prepare("UPDATE vehicules SET a_la_commande = forfait WHERE modele = 'K5'").run(); // solde à 0
+  let m = msgPointCompte(compteClient(db, fabrice, '2026-11-10'));
+  assert.doesNotMatch(m, /réglé/);
+  assert.match(m, /Reste à régler :\n– À payer à la commande, Kia K5 2017 \(conteneur TSTU0000003, date d'arrivée à venir\) : 3 500 000 F, à régler dès maintenant\n\n/);
+  db.prepare(`INSERT INTO mouvements (client_id, sens, montant, date, mode, saisi_par, saisi_le)
+    VALUES (?, 'entree', 3500000, '2026-11-10', 'especes', 'essai', '2026-11-10')`).run(fabrice);
+  m = msgPointCompte(compteClient(db, fabrice, '2026-11-10'));
+  assert.match(m, /Votre véhicule \(Kia K5 2017\) du conteneur TSTU0000003 est entièrement réglé\./);
+  assert.match(m, /Votre compte est à jour/);
 });
 
 test('msgPointCompte : un seul solde, douane comprise quand le client paie tout en une fois', () => {

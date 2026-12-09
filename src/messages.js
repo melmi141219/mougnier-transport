@@ -80,17 +80,24 @@ export function msgPointCompte({ client, vehicules, penalites = [], lignes, recu
     return `${majuscule(leurs(liste.map(libelleVoiture)))}${ct ? ` du conteneur ${ct.numero}` : ''} ${liste.length > 1 ? 'sont' : 'est'}`
       + (horsDouane ? ` ${regle}, hors douane.` : ` entièrement ${regle}.`);
   };
-  const regles = lignes.filter(l => l.type === 'solde' && l.montant > 0 && l.reste === 0).flatMap(l => {
-    const ct = voitures(l)[0]?.conteneur, horsDouane = voitures(l).filter(douaneDue), entieres = voitures(l).filter(v => !douaneDue(v));
+  // Une voiture n'est réglée qu'avec son prix d'achat : un forfait payé en entier à la commande a un solde à 0.
+  const achatDe = v => lignes.find(a => a.type === 'achat' && a.vehiculeIds.includes(v.id));
+  const regles = lignes.filter(l => l.type === 'solde' && l.reste === 0
+    && l.montant + voitures(l).reduce((s, v) => s + (achatDe(v)?.montant ?? 0), 0) > 0).flatMap(l => {
+    const payees = voitures(l).filter(v => !(achatDe(v)?.reste > 0));
+    const ct = voitures(l)[0]?.conteneur, horsDouane = payees.filter(douaneDue), entieres = payees.filter(v => !douaneDue(v));
     return [horsDouane.length ? reglees(horsDouane, ct, true) : '', entieres.length ? reglees(entieres, ct, false) : ''].filter(Boolean);
   });
 
-  const dus = lignes.filter(l => l.reste > 0 && l.type !== 'penalite' && (l.type === 'solde' || douaneAPayer(l))).map(l => {
+  // le prix d'achat de chaque voiture d'abord, comme l'argent versé, puis les soldes et la douane à payer
+  const achats = lignes.filter(l => l.type === 'achat' && l.reste > 0).map(l =>
+    [`${voitures(l)[0].prix.forfait ? 'À payer à la commande' : 'Prix d’achat'}, ${noms(voitures(l))} (${ou(l)}) : ${fcfa(l.reste)}${quand(l)}`, l.reste]);
+  const dus = [...achats, ...lignes.filter(l => l.reste > 0 && (l.type === 'solde' || douaneAPayer(l))).map(l => {
     const comprises = l.type === 'solde' ? voitures(l).filter(v => !douaneAPart(v)) : [];
     const comprise = !comprises.length ? '' : comprises.length === voitures(l).length ? ', douane comprise' : `, douane comprise pour ${noms(comprises)}`;
     const quoi = l.type === 'douane' ? `Douane, ${noms(voitures(l).filter(douaneAPart))}` : noms(voitures(l));
     return [`${quoi} (${ou(l)}) : ${fcfa(l.reste)}${comprise}${quand(l)}`, l.reste];
-  });
+  })];
   const penalitesDues = lignes.filter(l => l.type === 'penalite' && l.reste > 0);
   const natures = new Set(penalitesDues.map(l => penalites.find(p => p.id === l.penaliteId)?.nature));
   const totalPenalites = penalitesDues.reduce((s, l) => s + l.reste, 0);
