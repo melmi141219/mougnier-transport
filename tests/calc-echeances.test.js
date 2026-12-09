@@ -1,21 +1,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { prixVehicule, echeances } from '../src/calc.js';
+import { prixVehicule, echeances, malus, resteJusqua, resteAchatAvant } from '../src/calc.js';
 
 const P = (achat, transport, extra = {}) => prixVehicule({ achat, transport, arrondi: 0, ...extra });
 const C = (id, extra = {}) => ({ id, eta: null, date_arrivee: null, date_facture: null, ...extra });
-const V = (id, prix, mode, conteneur, notifArrivee = null, notifDouane = null) =>
-  ({ id, prix, mode, conteneur, notifArrivee, notifDouane });
+const V = (id, prix, mode, conteneur, notifArrivee = null, notifDouane = null, commandeLe = '2026-11-01') =>
+  ({ id, prix, mode, conteneur, notifArrivee, notifDouane, commandeLe });
 
-test('Carole : le Maxcruz est payé, le reste part sur les i30 sans date', () => {
+test('Carole : les prix d’achat des trois voitures passent avant le transport du Maxcruz', () => {
   const l = echeances({ recu: 6500000, penalites: [], aujourdhui: '2026-12-01', vehicules: [
     V(1, P(3900000, 1600000), 'deux', C(7, { eta: '2026-12-10' })),
     V(2, P(2500000, 800000), 'deux', null),
     V(3, P(2500000, 800000), 'deux', null)] });
+  // 6 500 000 = 3 900 000 + 2 500 000 + 100 000 sur l'achat de la 3e voiture
+  assert.deepEqual(l.filter(x => x.type === 'achat').map(x => [x.vehiculeIds[0], x.reste, x.etat]),
+    [[1, 0, 'payee'], [2, 0, 'payee'], [3, 2400000, 'exigible']]);
   const solde7 = l.find(x => x.type === 'solde' && x.conteneurId === 7);
-  assert.deepEqual([solde7.montant, solde7.reste, solde7.etat], [5995000, 0, 'payee']);
+  assert.deepEqual([solde7.montant, solde7.reste, solde7.etat], [5995000 - 3900000, 2095000, 'a_relancer']);
   const soldeSans = l.find(x => x.type === 'solde' && x.conteneurId === null);
-  assert.deepEqual([soldeSans.montant, soldeSans.paye, soldeSans.etat], [7194000, 505000, 'sans_date']);
+  assert.deepEqual([soldeSans.montant, soldeSans.paye, soldeSans.etat], [7194000 - 5000000, 0, 'sans_date']);
   assert.deepEqual(soldeSans.vehiculeIds, [2, 3]);
   assert.equal(l.reduce((s, x) => s + x.reste, 0), 13344000);
 });
@@ -63,16 +66,68 @@ test('une pénalité est exigible tout de suite et passe avant le solde du même
   assert.deepEqual(l.map(x => [x.type, x.reste]), [['penalite', 0], ['solde', 1000000]]);
 });
 
-test('voiture sans conteneur, ou conteneur sans date : rien de daté, pas de relance', () => {
+test('voiture sans conteneur, ou conteneur sans date : seul le prix d’achat est daté, pas de relance', () => {
   const l = echeances({ recu: 0, penalites: [], aujourdhui: '2026-12-01', vehicules: [
     V(1, P(1800000, 800000), 'deux', null),
     V(2, P(3000000, 1600000), 'deux', C(9))] });
-  assert.equal(l.length, 4);
-  assert.ok(l.every(x => x.etat === 'sans_date' && x.exigibleLe === null && x.malus === 0));
+  assert.equal(l.length, 6);
+  assert.ok(l.every(x => x.malus === 0));
+  assert.deepEqual(l.filter(x => x.type === 'achat').map(x => [x.exigibleLe, x.etat]), [['2026-11-01', 'exigible'], ['2026-11-01', 'exigible']]);
+  assert.ok(l.filter(x => x.type !== 'achat').every(x => x.etat === 'sans_date' && x.exigibleLe === null));
 });
 
 test('un remboursement supérieur aux versements ne crée pas de paiement négatif', () => {
   const v = [V(1, prixVehicule({ forfait: 1000000 }), 'unique', C(7, { eta: '2026-12-10' }))];
   const l = echeances({ vehicules: v, penalites: [], recu: -200000, aujourdhui: '2026-12-10' });
   assert.deepEqual([l[0].paye, l[0].reste], [0, 1000000]);
+});
+
+test('prix d’achat d’abord : 2 voitures, 2 conteneurs, une commande', () => {
+  const l = echeances({ recu: 4000000, penalites: [], aujourdhui: '2026-12-09', vehicules: [
+    V(1, P(1800000, 800000), 'deux', C(3, { eta: '2027-01-04', date_facture: '2027-01-10' })),
+    V(2, P(3000000, 1600000), 'deux', C(4, { eta: '2027-02-02' }))] });
+  assert.deepEqual(l.filter(x => x.type === 'achat').map(x => [x.vehiculeIds[0], x.montant, x.reste, x.etat]),
+    [[1, 1800000, 0, 'payee'], [2, 3000000, 800000, 'exigible']]);
+  const s3 = l.find(x => x.type === 'solde' && x.conteneurId === 3);
+  assert.deepEqual([s3.montant, s3.reste], [1034000, 1034000]);   // 2 834 000 − 1 800 000
+  assert.equal(l.reduce((s, x) => s + x.montant, 0), 2834000 + 1430000 + 5014000 + 2530000); // total inchangé
+  assert.equal(l.reduce((s, x) => s + x.reste, 0), 11808000 - 4000000);
+  assert.equal(resteJusqua(l, 3), 800000 + 1034000 + 1430000);   // prix d'achat de l'autre voiture + solde et douane du ct 3
+  assert.deepEqual(resteAchatAvant(l, s3), { montant: 800000, vehiculeIds: [2] }); // l'achat déjà payé n'est pas cité
+});
+
+test('commande postérieure à l’arrivée : le conteneur déjà payé reste payé, sans malus', () => {
+  const l = echeances({ recu: 2834000, penalites: [], aujourdhui: '2026-12-20', vehicules: [
+    V(1, P(1800000, 800000), 'deux', C(7, { eta: '2026-12-01', date_arrivee: '2026-12-01' }), '2026-12-01'),
+    V(2, P(4000000, 800000), 'deux', null, null, null, '2026-12-15')] });
+  const s7 = l.find(x => x.type === 'solde' && x.conteneurId === 7);
+  assert.deepEqual([s7.etat, s7.malus], ['payee', 0]);
+  assert.equal(l.find(x => x.type === 'achat' && x.vehiculeIds[0] === 2).reste, 4000000);
+});
+
+test('forfait entièrement à la commande : le solde à 0 passe en retard avec le prix d’achat', () => {
+  const l = echeances({ recu: 0, penalites: [], aujourdhui: '2026-12-25', vehicules: [
+    V(1, prixVehicule({ forfait: 4000000, a_la_commande: 4000000 }), 'unique', C(7, { eta: '2026-12-10', date_arrivee: '2026-12-10' }), '2026-12-10')] });
+  const solde = l.find(x => x.type === 'solde'), achat = l.find(x => x.type === 'achat');
+  assert.deepEqual([solde.montant, solde.etat, solde.malus], [0, 'en_retard', malus(4000000, 5)]);
+  assert.equal(solde.malus, 100000);
+  assert.deepEqual([achat.montant, achat.etat, achat.malus], [4000000, 'exigible', 0]);
+});
+
+test('pas de malus sur le prix d’achat avant l’arrivée', () => {
+  const l = echeances({ recu: 0, penalites: [], aujourdhui: '2026-12-25', vehicules: [
+    V(1, P(1800000, 800000), 'deux', C(7, { eta: '2027-01-04' }))] });
+  assert.ok(l.some(x => x.type === 'achat' && x.reste === 1800000));
+  assert.ok(l.every(x => x.malus === 0 && x.etat !== 'en_retard'));
+});
+
+test('la part due à la commande est bornée par la part avant l’arrivée', () => {
+  assert.equal(P(3000000, 800000, { verrou_hors_douane: 2000000, verrou_douane: 0 }).aLaCommande, 2000000);
+  assert.equal(prixVehicule({ forfait: 4000000, a_la_commande: 5000000 }).aLaCommande, 4000000);
+  assert.equal(prixVehicule({ forfait: 4000000 }).aLaCommande, 0);
+  assert.equal(prixVehicule({ forfait: 4000000, achat: 3000000 }).aLaCommande, 0); // un forfait ne retombe jamais sur l'achat
+});
+
+test('verrou_achat : le prix d’achat verrouillé avec le contrat ne suit plus l’achat', () => {
+  assert.equal(prixVehicule({ achat: 3500000, transport: 800000, arrondi: 0, verrou_hors_douane: 4469000, verrou_douane: 2255000, verrou_achat: 3300000 }).aLaCommande, 3300000);
 });

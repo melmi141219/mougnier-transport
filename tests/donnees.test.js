@@ -46,10 +46,11 @@ test('les données de départ ne se chargent qu’une fois', () => {
   assert.throws(() => chargerDonnees(db), /déjà/);
 });
 
-test('Lucien suit son contrat papier : un seul solde de 1 600 000', () => {
+test('Lucien suit son contrat papier : prix d’achat payé, il reste 1 600 000 sur le solde', () => {
   const db = base();
   const c = compteClient(db, idDe(db, 'Lucien'), '2026-11-10');
-  assert.deepEqual(c.lignes.map(l => [l.type, l.montant, l.reste]), [['solde', 3600000, 1600000]]);
+  // 3 600 000 verrouillés = 1 400 000 d'achat + 2 200 000 ; les 2 000 000 versés paient l'achat, puis 600 000 du solde
+  assert.deepEqual(c.lignes.map(l => [l.type, l.montant, l.reste]), [['achat', 1400000, 0], ['solde', 2200000, 1600000]]);
 });
 
 test('mise à jour du 11/11 : conteneur 2, dates MSC, voitures de Gaston, relances attendues', () => {
@@ -78,11 +79,19 @@ test('mise à jour du 11/11 : conteneur 2, dates MSC, voitures de Gaston, relanc
   const relances = jour => actionsDuJour(db, jour).filter(a => a.type === 'relance_solde').map(a => [a.clientId, a.montant]).sort((x, y) => x[0] - y[0]);
   const tri = liste => liste.sort((x, y) => x[0] - y[0]);
   assert.deepEqual(relances('2026-12-25'), []);
-  assert.deepEqual(relances('2026-12-26'), tri([[id('Gaston'), 3150000], [id('Estelle'), 2000000]]));
-  assert.deepEqual(relances('2026-12-30'), tri([[id('Gaston'), 3150000], [id('Estelle'), 2000000], [id('Carole Mba'), 3092000], [id('Fabrice'), 3500000]]));
+  // Les versements paient d'abord les prix d'achat : les soldes d'Alice, Carole et Delphine ne sont plus couverts.
+  assert.deepEqual(relances('2026-12-26'), tri([[id('Gaston'), 3150000], [id('Estelle'), 2000000], [id('Alice'), 1034000], [id('Carole Mba'), 1097000]]));
+  assert.deepEqual(relances('2026-12-30'), tri([[id('Gaston'), 3150000], [id('Estelle'), 2000000], [id('Alice'), 1034000],
+    [id('Carole Mba'), 1097000], [id('Carole Mba'), 2095000], [id('Delphine'), 1124000], [id('Fabrice'), 3500000]]));
   assert.equal(actionsDuJour(db, '2026-11-11').filter(a => a.type === 'annonce_depart').length, 3);
 });
 
 test('compteClient renvoie null pour un client inconnu', () => {
   assert.equal(compteClient(base(), 9999, '2026-11-10'), null);
+});
+
+test('le prix d’achat de chaque voiture est dû dès le jour de la commande', () => {
+  const c = compteClient(base(), idDe(base(), 'Alice'), '2026-11-10');
+  assert.deepEqual(c.vehicules.map(v => v.commandeLe), ['2026-11-10', '2026-11-10']);
+  assert.deepEqual(c.lignes.filter(l => l.type === 'achat').map(l => [l.montant, l.exigibleLe]), [[1800000, '2026-11-10'], [3000000, '2026-11-10']]);
 });

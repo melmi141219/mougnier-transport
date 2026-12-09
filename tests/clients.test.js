@@ -60,7 +60,8 @@ test('une voiture au forfait a tout son prix dans le solde, sans changer le mode
   assert.equal((await s.post('/vehicules', { type: 'vente', commande_id: cmd, marque: 'Kia', modele: 'Morning', forfait: '2 000 000' }, s.collab)).status, 302);
   assert.equal(s.db.prepare('SELECT mode FROM commandes WHERE id = ?').get(cmd).mode, 'deux');
   const lignes = compteClient(s.db, idClient(s, 'Brigitte'), '2026-11-10').lignes;
-  assert.deepEqual(lignes.map(l => [l.type, l.montant]), [['solde', 7341000], ['douane', 2695000]]); // 5 341 000 + 2 000 000
+  // le prix d'achat du Sportage est dû à la commande ; le solde garde 5 341 000 − 3 300 000 + 2 000 000 du forfait
+  assert.deepEqual(lignes.map(l => [l.type, l.montant]), [['achat', 3300000], ['solde', 4041000], ['douane', 2695000]]);
   await s.fermer();
 });
 
@@ -165,18 +166,20 @@ test('préparer une relance : un malus déjà appliqué n’est pas annoncé une
   const s = await demarrer({ donnees: true });
   const delphine = idClient(s, 'Delphine');
   assert.equal((await s.post(`/commandes/${commandeDe(s, 'Delphine')}/contrat`, {}, s.admin)).status, 302); // clause de malus signée
+  s.db.prepare("UPDATE commandes SET cree_le = '2026-10-25' WHERE id = ?").run(commandeDe(s, 'Delphine')); // commandée avant l'arrivée
   s.db.prepare("UPDATE conteneurs SET date_arrivee = '2026-11-01', date_facture = '2026-11-05' WHERE id = 2").run();
   s.db.prepare("INSERT INTO relances (type, client_id, conteneur_id, ligne, envoye_le, par) VALUES ('douane', ?, 2, 'douane', '2026-11-05', 'eric')").run(delphine);
   s.aujourdhui = '2026-11-25';
   const message = async () => (await (await s.get(`/clients/${delphine}/relance`, s.admin)).text());
-  assert.match(await message(), /0,5 % par jour de retard s\S{1,6}applique : 45 200 F à ce jour/);
+  // 5 000 000 versés : 2 × 2 800 000 de prix d'achat d'abord, rien pour la douane de 1 980 000, 10 jours × 0,5 %
+  assert.match(await message(), /0,5 % par jour de retard s\S{1,6}applique : 99 000 F à ce jour/);
   await s.post(`/clients/${delphine}/malus`, { conteneur_id: 2, ligne: 'douane', montant: 20000 }, s.admin);
   let t = await message();
   assert.match(t, /– Malus de retard : 20 000 F/);
-  assert.match(t, /s\S{1,6}applique : 25 200 F à ce jour/);
-  await s.post(`/clients/${delphine}/malus`, { conteneur_id: 2, ligne: 'douane', montant: 25200 }, s.admin);
+  assert.match(t, /s\S{1,6}applique : 79 000 F à ce jour/);
+  await s.post(`/clients/${delphine}/malus`, { conteneur_id: 2, ligne: 'douane', montant: 79000 }, s.admin);
   t = await message();
-  assert.match(t, /– Malus de retard : 45 200 F/);
+  assert.match(t, /– Malus de retard : 99 000 F/);
   assert.doesNotMatch(t, /par jour de retard/);
   await s.fermer();
 });

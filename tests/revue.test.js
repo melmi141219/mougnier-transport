@@ -26,7 +26,8 @@ test('C1 — ajouter une voiture au forfait ne change pas les échéances des au
   const c = compteClient(s.db, idClient(s, 'Delphine'), '2026-12-01');
   assert.deepEqual([c.total, c.dontDouane], [13808000, 3960000]);
   const solde = c.lignes.find(l => l.type === 'solde' && l.conteneurId === KOREA(s));
-  assert.equal(solde.montant, 3924000); // la douane de la Tivoli n'est pas passée dans le solde d'avant l'arrivée
+  // la douane de la Tivoli n'est pas passée dans le solde d'avant l'arrivée : 3 924 000, dont 2 800 000 de prix d'achat dû à part
+  assert.equal(solde.montant, 3924000 - 2800000);
   await s.fermer();
 });
 
@@ -83,7 +84,7 @@ test('I5 — pas de malus sans la clause : contrat papier ou pas de contrat', as
   conteneur(s, { eta: '2026-12-10', date_arrivee: '2026-12-10' });
   for (const c of [lucien, estelle, fabrice])
     s.db.prepare("INSERT INTO relances (type, client_id, conteneur_id, envoye_le, par) VALUES ('arrivee', ?, ?, '2026-12-10', 'eric')").run(c, KOREA(s));
-  const ligne = c => compteClient(s.db, c, '2026-12-25').lignes[0];
+  const ligne = c => compteClient(s.db, c, '2026-12-25').lignes.find(l => l.type === 'solde'); // Lucien a aussi son prix d'achat, payé
   assert.deepEqual([ligne(lucien).etat, ligne(lucien).malus], ['en_retard', 0]);
   assert.deepEqual([ligne(estelle).etat, ligne(estelle).malus], ['en_retard', 0]);
   assert.deepEqual([ligne(fabrice).etat, ligne(fabrice).malus], ['en_retard', 87500]);

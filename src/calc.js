@@ -30,7 +30,10 @@ export function prixVehicule(v) {
   } else {
     horsDouane = (base ?? 0) + frais + arrondi; douane = douaneEstimee ?? 0;
   }
-  return { frais: forfait ? 0 : frais, douane, horsDouane, total: horsDouane + douane, douaneEstimee, forfait, verrouille };
+  // Part due dès la commande : le prix d'achat sans frais, ou pour un forfait le montant saisi (jamais l'achat).
+  // Bornée à la part avant l'arrivée : un achat modifié après le verrou ne rend jamais le solde négatif.
+  const aLaCommande = Math.min(horsDouane, Math.max(0, v.verrou_achat ?? (forfait ? (v.a_la_commande ?? 0) : (achat ?? 0))));
+  return { frais: forfait ? 0 : frais, douane, horsDouane, total: horsDouane + douane, douaneEstimee, forfait, verrouille, aLaCommande };
 }
 
 // 0,5 % de la somme encore due par jour de retard, plafonné à 10 %.
@@ -85,12 +88,25 @@ export function margeVehicule(v, tauxWon, transportCalcule = null) {
     marge: prixClient === null ? null : prixClient - cout };
 }
 
-const RANG = { penalite: 0, solde: 1, douane: 2 };
+const RANG = { penalite: 0, achat: 1, solde: 2, douane: 3 };
 const somme = (liste, f) => liste.reduce((s, x) => s + f(x), 0);
 const plusAncienne = dates => dates.filter(Boolean).sort()[0] ?? null;
 
+// Ce qu'il faut payer pour libérer un conteneur : tout ce qui passe avant sa dernière ligne, elle comprise, hors pénalités.
+export function resteJusqua(lignes, conteneurId) {
+  const fin = lignes.findLastIndex(l => l.type !== 'penalite' && l.conteneurId === conteneurId);
+  return somme(lignes.slice(0, fin + 1).filter(l => l.type !== 'penalite'), l => l.reste);
+}
+
+// Prix d'achat encore dus placés avant cette ligne, tous conteneurs : l'argent versé va d'abord à eux.
+export function resteAchatAvant(lignes, ligne) {
+  const avant = lignes.slice(0, lignes.indexOf(ligne)).filter(l => l.type === 'achat' && l.reste > 0);
+  return { montant: somme(avant, l => l.reste), vehiculeIds: avant.flatMap(l => l.vehiculeIds) };
+}
+
 // Ce qu'un client doit, échéance par échéance, pour ses voitures vendues.
 // Les versements s'imputent dans l'ordre des dates d'exigibilité : le plus ancien dû est payé d'abord.
+// Le prix d'achat de chaque voiture est dû dès la commande ; le solde du conteneur est le reste avant l'arrivée.
 export function echeances({ vehicules, penalites, recu, aujourdhui, delaiJours = 10 }) {
   const parConteneur = new Map();
   for (const v of vehicules) {
@@ -108,9 +124,15 @@ export function echeances({ vehicules, penalites, recu, aujourdhui, delaiJours =
     // Le malus ne se calcule que si le client a signé la clause (contrat émis par la plateforme).
     const delai = voitures[0].delaiJours ?? delaiJours;
     const avecMalus = voitures.every(v => v.malusPrevu !== false);
+    for (const v of voitures) {
+      if (v.prix.aLaCommande > 0) lignes.push({
+        type: 'achat', conteneurId, vehiculeIds: [v.id], montant: v.prix.aLaCommande, avecMalus: false,
+        exigibleLe: v.commandeLe ?? null, relanceDes: null, enRetardDepuis: null,
+      });
+    }
     lignes.push({
       type: 'solde', conteneurId, vehiculeIds: voitures.map(v => v.id), avecMalus,
-      montant: somme(voitures, v => (v.mode === 'unique' ? v.prix.total : v.prix.horsDouane)),
+      montant: somme(voitures, v => (v.mode === 'unique' ? v.prix.total : v.prix.horsDouane) - v.prix.aLaCommande),
       exigibleLe: exigibleSolde,
       relanceDes: exigibleSolde && ajouterJours(exigibleSolde, -10),
       enRetardDepuis: notifArrivee && ajouterJours(notifArrivee, delai),
@@ -146,14 +168,20 @@ export function echeances({ vehicules, penalites, recu, aujourdhui, delaiJours =
     l.paye = Math.min(l.montant, disponible);
     disponible -= l.paye;
     l.reste = l.montant - l.paye;
+  }
+  for (const l of lignes) {
+    // Après l'arrivée, le prix d'achat non payé des voitures du conteneur est en retard avec son solde, même à 0.
+    if (l.type === 'solde') l.achatReste = l.conteneurId === null ? 0
+      : somme(lignes.filter(a => a.type === 'achat' && a.conteneurId === l.conteneurId), a => a.reste);
+    const du = l.reste + (l.achatReste ?? 0);
     l.joursRetard = 0;
     l.malus = 0;
-    if (l.reste === 0) l.etat = 'payee';
+    if (du === 0) l.etat = 'payee';
     else if (l.exigibleLe === null) l.etat = 'sans_date';
     else if (l.enRetardDepuis && aujourdhui > l.enRetardDepuis) {
       l.etat = 'en_retard';
       l.joursRetard = joursEntre(l.enRetardDepuis, aujourdhui);
-      l.malus = l.avecMalus ? malus(l.reste, l.joursRetard) : 0;
+      l.malus = l.avecMalus ? malus(du, l.joursRetard) : 0;
     } else if (aujourdhui >= l.exigibleLe) l.etat = 'exigible';
     else if (l.type === 'solde' && aujourdhui >= l.relanceDes) l.etat = 'a_relancer';
     else l.etat = 'a_venir';

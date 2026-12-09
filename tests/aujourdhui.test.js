@@ -23,18 +23,22 @@ test('sans date d’arrivée, aucune action', async () => {
   await s.fermer();
 });
 
-test('10 jours avant : seul Fabrice est à relancer, pour 3 500 000', async () => {
+test('10 jours avant : Carole, Delphine et Fabrice sont à relancer', async () => {
   const { s, id, conteneur } = await prep();
   conteneur({ eta: '2026-12-10' });
   assert.deepEqual(actionsDuJour(s.db, '2026-11-29'), []);
   const a = actionsDuJour(s.db, '2026-12-01');
-  assert.deepEqual(resume(a), [['relance_solde', id('Fabrice'), 3500000]]);
-  assert.match(a[0].message, /3 500 000 F/);
-  assert.match(a[0].message, /10\/12\/2026/);
-  assert.match(a[0].message, /Kia K5/);
-  assert.match(a[0].message, /Ce montant comprend la douane : il n'y aura rien d'autre à payer\./); // forfait, paiement unique
-  assert.equal(a[0].telephoneManquant, true); // pas de numéro dans les données de départ
-  assert.equal(a[0].lien, null);
+  // Leurs versements ont d'abord payé le prix d'achat de toutes leurs voitures : le solde du conteneur reste dû.
+  // Carole : 5 995 000 − 3 900 000 d'achat = 2 095 000. Delphine : 3 924 000 − 2 800 000 = 1 124 000.
+  assert.deepEqual(resume(a), [['relance_solde', id('Carole Mba'), 2095000], ['relance_solde', id('Delphine'), 1124000],
+    ['relance_solde', id('Fabrice'), 3500000]]);
+  const fabrice = a.find(x => x.clientId === id('Fabrice'));
+  assert.match(fabrice.message, /3 500 000 F/);
+  assert.match(fabrice.message, /10\/12\/2026/);
+  assert.match(fabrice.message, /Kia K5/);
+  assert.match(fabrice.message, /Ce montant comprend la douane : il n'y aura rien d'autre à payer\./); // forfait, paiement unique
+  assert.equal(fabrice.telephoneManquant, true); // pas de numéro dans les données de départ
+  assert.equal(fabrice.lien, null);
   await s.fermer();
 });
 
@@ -43,8 +47,8 @@ test('la relance de solde annonce aussi la douane à prévoir', async () => {
   conteneur({ eta: '2026-12-10' });
   s.db.prepare("UPDATE mouvements SET annule = 1 WHERE client_id = ?").run(id('Delphine')); // elle n'a plus rien versé
   const a = actionsDuJour(s.db, '2026-12-01').find(x => x.clientId === id('Delphine'));
-  assert.deepEqual([a.type, a.montant], ['relance_solde', 3924000]);
-  assert.match(a.message, /3 924 000 F/);
+  assert.deepEqual([a.type, a.montant], ['relance_solde', 1124000]); // 3 924 000 − 2 800 000 de prix d'achat, dû à part
+  assert.match(a.message, /1 124 000 F/);
   assert.match(a.message, /1 980 000 F pour la douane/);
   assert.doesNotMatch(a.message, /comprend la douane/); // paiement en deux fois : la douane vient après
   await s.fermer();
@@ -56,9 +60,10 @@ test('une relance marquée envoyée ne revient pas, même si la date d’arrivé
   s.aujourdhui = '2026-12-01';
   assert.equal((await s.post('/relances', { type: 'solde', client_id: id('Fabrice'), conteneur_id: ct }, s.collab)).status, 302);
   assert.deepEqual({ ...s.db.prepare('SELECT type, envoye_le, par FROM relances').get() }, { type: 'solde', envoye_le: '2026-12-01', par: 'collab' });
-  assert.deepEqual(actionsDuJour(s.db, '2026-12-01'), []);
+  const deFabrice = jour => actionsDuJour(s.db, jour).filter(a => a.clientId === id('Fabrice'));
+  assert.deepEqual(deFabrice('2026-12-01'), []);
   conteneur({ eta: '2026-12-20' });
-  assert.deepEqual(actionsDuJour(s.db, '2026-12-12'), []);
+  assert.deepEqual(deFabrice('2026-12-12'), []);
   await s.fermer();
 });
 
@@ -102,7 +107,8 @@ test('arrivée : annonce de groupe et un message par client à bord', async () =
   assert.ok(!a.some(x => x.type === 'relance_solde')); // le message d'arrivée porte déjà le montant
   const fabrice = a.find(x => x.type === 'prevenir_arrivee' && x.clientId === id('Fabrice'));
   assert.match(fabrice.message, /3 500 000 F à régler sous 10 jours/);
-  assert.match(a.find(x => x.clientId === id('Carole Mba')).message, /Votre solde est réglé/);
+  // 6 500 000 ont payé les trois prix d'achat d'abord : il reste le solde du Maxcruz, 5 995 000 − 3 900 000
+  assert.match(a.find(x => x.clientId === id('Carole Mba')).message, /Il reste 2 095 000 F à régler sous 10 jours/);
   await s.fermer();
 });
 
@@ -111,7 +117,8 @@ test('facture du transitaire : douane à encaisser', async () => {
   conteneur({ eta: '2026-12-10', date_arrivee: '2026-12-10', date_facture: '2026-12-18' });
   s.db.prepare("UPDATE reglages SET valeur = 'Mindoubé, face à la station' WHERE cle = 'adresse_locaux'").run();
   const d = actionsDuJour(s.db, '2026-12-19').filter(x => x.type === 'douane');
-  assert.deepEqual(d.map(x => [x.clientId, x.montant]).sort(), [[id('Carole Mba'), 2520000], [id('Delphine'), 904000]].sort());
+  // les versements sont allés aux prix d'achat, puis au solde : toute la douane reste due
+  assert.deepEqual(d.map(x => [x.clientId, x.montant]).sort(), [[id('Carole Mba'), 3025000], [id('Delphine'), 1980000]].sort());
   assert.match(d[0].message, /Mindoubé, face à la station/);
   await s.post('/relances', { type: 'douane', client_id: id('Delphine'), conteneur_id: ct }, s.collab);
   assert.deepEqual(actionsDuJour(s.db, '2026-12-19').filter(x => x.type === 'douane').map(x => x.clientId), [id('Carole Mba')]);

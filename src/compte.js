@@ -15,7 +15,7 @@ export function compteClient(db, clientId, aujourdhui = aujourdHui()) {
     notifications.find(n => n.type === type && n.conteneur_id === conteneurId)?.le ?? null;
 
   const vehicules = db.prepare(`
-    SELECT v.*, c.mode, c.contrat_papier, c.delai_jours AS delai_contrat,
+    SELECT v.*, c.mode, c.contrat_papier, c.delai_jours AS delai_contrat, c.cree_le AS commande_le,
            EXISTS (SELECT 1 FROM documents d WHERE d.commande_id = c.id AND d.type = 'contrat' AND d.etat <> 'remplace') AS contrat_emis,
            ct.numero AS ct_numero, ct.navire AS ct_navire, ct.bl AS ct_bl,
            ct.eta AS ct_eta, ct.date_arrivee AS ct_date_arrivee, ct.date_facture AS ct_date_facture
@@ -26,6 +26,7 @@ export function compteClient(db, clientId, aujourdhui = aujourdHui()) {
     ORDER BY v.id`).all(clientId).map(v => ({
     ...v,
     prix: prixVehicule(v),
+    commandeLe: v.commande_le,                // le prix d'achat est dû dès la commande
     delaiJours: v.delai_contrat ?? undefined, // figé à l'émission du contrat
     malusPrevu: v.contrat_emis === 1,         // la clause de malus n'existe que dans le contrat de la plateforme
     conteneur: v.conteneur_id === null ? null : {

@@ -11,12 +11,12 @@ const compteExemple = nom => {
   return compteClient(db, db.prepare('SELECT id FROM clients WHERE nom = ?').get(nom).id, '2026-11-10');
 };
 
-test('msgPointCompte : déjà versé, voiture réglée, reste avant l’arrivée, douane à prévoir et total', () => {
+test('msgPointCompte : déjà versé, reste avant l’arrivée, douane à prévoir et total', () => {
   const m = msgPointCompte(compteExemple('Carole Mba'));
   assert.match(m, /^Bonjour Carole Mba, ici MOUGNIER TRANSPORT\. Voici le point sur vos 3 véhicules\.\n\n/);
-  assert.match(m, /Vous avez déjà versé 6 500 000 F, merci\./);
-  assert.match(m, /Votre véhicule \(Hyundai Maxcruz 2017\) du conteneur TSTU0000003 est réglé, hors douane\./);
-  assert.match(m, /Reste à régler :\n– Hyundai i30 GDI simple, Hyundai i30 GDI simple \(conteneur à venir\) : 6 689 000 F, avant l'arrivée\n/);
+  assert.match(m, /Vous avez déjà versé 6 500 000 F, merci\.\n\n/); // les prix d'achat passent d'abord : aucun solde n'est réglé
+  // Soldes : Maxcruz 5 995 000 − 3 900 000, i30 2 × (3 597 000 − 2 500 000). Le prix d'achat restant (2 400 000) sera listé par la tâche 6.
+  assert.match(m, /Reste à régler :\n– Hyundai Maxcruz 2017 \(conteneur TSTU0000003, date d'arrivée à venir\) : 2 095 000 F, avant l'arrivée\n– Hyundai i30 GDI simple, Hyundai i30 GDI simple \(conteneur à venir\) : 2 194 000 F, avant l'arrivée\nSoit 4 289 000 F\.\n/);
   assert.match(m, /À prévoir ensuite pour la douane, à nous apporter dès que notre transitaire aura terminé les démarches :\n/);
   assert.match(m, /– Hyundai Maxcruz 2017 \(conteneur TSTU0000003, date d'arrivée à venir\) : 3 025 000 F\n– Hyundai i30 GDI simple, Hyundai i30 GDI simple \(conteneur à venir\) : 3 630 000 F\nSoit 6 655 000 F\./);
   assert.match(m, /En tout, il vous reste 13 344 000 F à payer, douane comprise\.\n\nMerci de votre confiance\.$/);
