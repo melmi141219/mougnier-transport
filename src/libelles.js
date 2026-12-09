@@ -28,3 +28,7 @@ export const NATURES_PENALITE = [
 export const libelleNature = code => (code === 'malus' ? 'Malus de retard' : NATURES_PENALITE.find(([c]) => c === code)?.[1] ?? code);
 
 export const libelleVoiture = v => [v.marque, v.modele, v.version, v.annee].filter(Boolean).join(' ');
+
+// « d’ » devant une voyelle, accentuée ou non, ou un Y suivi d'une consonne (« d’Odile », « d’Yvan ») ;
+// « de » sinon, devant H et devant Y suivi d'une voyelle compris (« de Hugo », « de Yolande »). Le nom s'écrit à la suite.
+export const de = nom => (/^([aeiouàâäéèêëîïôöùûüœæ]|y[^aeiouyàâäéèêëîïôöùûüœæ])/iu.test(nom) ? 'd’' : 'de ');

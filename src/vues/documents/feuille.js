@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import { html } from '../../html.js';
 import { dateFr } from '../../format.js';
+import { de } from '../../libelles.js';
 
 const ETATS = { emis: 'Émis', signe: 'Signé', remplace: 'Remplacé' };
 
@@ -56,7 +57,7 @@ export function feuille({ doc, donnees, corps, actions = '' }) {
 </head>
 <body>
 <div class="barre-doc">
-  <a href="/clients/${donnees.client.id}">← Retour à la fiche de ${donnees.client.nom}</a>
+  <a href="/clients/${donnees.client.id}">← Retour à la fiche ${de(donnees.client.nom)}${donnees.client.nom}</a>
   <button type="button" data-imprimer>Imprimer / Enregistrer en PDF</button>
   <span class="etat">${ETATS[doc.etat]}</span>
   ${actions}

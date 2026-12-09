@@ -213,6 +213,7 @@ export function emettreRecu(db, mouvementId, utilisateur, aujourdhui) {
     donnees: {
       numero, date: m.date, entreprise: entreprise(db), par: utilisateur.nom,
       client: { id: compte.client.id, nom: compte.client.nom, telephone: compte.client.telephone },
+      vehicules: compte.vehicules.map(libelleVoiture), // les voitures vendues non annulées du client, nommées sur le reçu
       montant: m.montant, mode: m.mode, reference: m.reference, avecFrais: m.avec_frais === 1, fraisEnvoi: m.frais_envoi, note: m.note,
       totalRecu: compte.recu, ristournes: compte.totalRistournes, reste: compte.reste, credit: compte.credit,
     },
