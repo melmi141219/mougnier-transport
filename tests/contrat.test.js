@@ -13,6 +13,8 @@ const emettre = async (s, nom, cookie = s.collab) => {
 const occurrences = (texte, motif) => texte.split(motif).length - 1;
 const dernierContrat = s => JSON.parse(s.db.prepare("SELECT donnees FROM documents WHERE type = 'contrat' ORDER BY id DESC").get().donnees);
 const echeancier = d => d.echeancier.map(x => [x.type, x.conteneur, x.montant]);
+const decomposition = d => d.vehicules.map(x => [x.achat, x.transport, x.douane, x.fraisService, x.total, x.aLaCommande]);
+const verrouAchat = (s, modele) => s.db.prepare('SELECT verrou_achat a FROM vehicules WHERE modele = ?').get(modele).a;
 
 test('contrat de Brigitte : montants, échéancier, clauses', async () => {
   const s = await demarrer({ donnees: true });
@@ -54,6 +56,11 @@ test('ré-émettre remplace l’ancien contrat et reprend les prix à jour', asy
   assert.ok(second.texte.includes('annule et remplace le contrat n° MT-C-2026-001'));
   assert.ok(second.texte.includes('8 364 000'));
   assert.equal(compteClient(s.db, idClient(s, 'Brigitte'), s.aujourdhui).total, 8364000);
+  // le prix d'achat est reverrouillé lui aussi : 3 500 000 + 1 600 000 + 9 % (459 000), douane 2 805 000
+  assert.equal(verrouAchat(s, 'Sportage'), 3500000);
+  const d = dernierContrat(s);
+  assert.deepEqual(decomposition(d), [[3500000, 1600000, 2805000, 459000, 8364000, 3500000]]);
+  assert.deepEqual(echeancier(d), [['acompte', null, 3270000], ['achat', null, 230000], ['solde', null, 2059000], ['douane', null, 2805000]]);
   assert.deepEqual(s.db.prepare("SELECT numero, etat FROM documents WHERE type = 'contrat' ORDER BY id").all().map(x => ({ ...x })),
     [{ numero: 'MT-C-2026-001', etat: 'remplace' }, { numero: 'MT-C-2026-002', etat: 'emis' }]);
   assert.match(await (await s.get(premier.r.headers.get('location'), s.collab)).text(), /Remplacé/);
@@ -223,7 +230,6 @@ test('nouveau contrat aux mêmes prix : aucun verrou ne change, ni le total, ni 
   assert.deepEqual(verrous(), { h: 5341000, d: 2695000, a: 3300000 });
   assert.equal(compteClient(s.db, idClient(s, 'Brigitte'), s.aujourdhui).total, 8036000);
   assert.deepEqual([apres.total, echeancier(apres)], [avant.total, echeancier(avant)]);
-  const decomposition = d => d.vehicules.map(x => [x.achat, x.transport, x.douane, x.fraisService, x.total, x.aLaCommande]);
   assert.deepEqual(decomposition(apres), [[3300000, 1600000, 2695000, 441000, 8036000, 3300000]]);
   assert.ok(texte.includes('annule et remplace le contrat n° MT-C-2026-001'));
   assert.ok(!texte.includes('3 500 000'));
@@ -263,5 +269,95 @@ test('la fiche propose un nouveau contrat aux mêmes prix ou aux prix recalculé
   assert.match(texte, /name="prix" value="garder">\s*<button[^>]*>Nouveau contrat, mêmes prix</);
   assert.match(texte, />Nouveau contrat, prix recalculés</);
   assert.doesNotMatch(texte, />Émettre/);
+  await s.fermer();
+});
+
+test('mêmes prix après un changement du transport : la décomposition reste celle du contrat remplacé', async () => {
+  const s = await demarrer({ donnees: true });
+  await emettre(s, 'Brigitte');
+  const v = s.db.prepare("SELECT id FROM vehicules WHERE modele = 'Sportage'").get().id;
+  await s.post('/vehicules/' + v, { marque: 'Kia', modele: 'Sportage', version: 'full option', achat: '3 300 000', transport: '1 800 000' }, s.collab);
+  const r = await s.post(`/commandes/${commandeDe(s, 'Brigitte')}/contrat`, { prix: 'garder' }, s.collab);
+  const texte = await (await s.get(r.headers.get('location'), s.collab)).text();
+  assert.deepEqual(decomposition(dernierContrat(s)), [[3300000, 1600000, 2695000, 441000, 8036000, 3300000]]);
+  assert.ok(texte.includes('du transport (4 900 000 F)'));
+  assert.ok(!texte.includes('1 800 000'));
+  await s.fermer();
+});
+
+// Le chemin de la mise en service : un ancien contrat (sans version), et un prix d’achat modifié avant la reprise de verrou_achat.
+test('mêmes prix sur un ancien contrat : décomposition et prix d’achat repris du contrat, pas de l’achat du jour', async () => {
+  const s = await demarrer({ donnees: true });
+  const { donnees } = JSON.parse(fs.readFileSync(new URL('./references/contrats-v1.json', import.meta.url), 'utf8')).brigitte;
+  s.db.prepare("INSERT INTO documents (type, numero, commande_id, donnees, cree_le, par) VALUES ('contrat', ?, ?, ?, ?, 'collab')")
+    .run(donnees.numero, commandeDe(s, 'Brigitte'), JSON.stringify(donnees), donnees.date);
+  // prix verrouillés par ce contrat (3 300 000 + 1 600 000), achat passé ensuite à 3 500 000, que la reprise a pris
+  s.db.prepare("UPDATE vehicules SET verrou_hors_douane = 5341000, verrou_douane = 2695000, achat = 3500000, verrou_achat = 3500000 WHERE modele = 'Sportage'").run();
+  const r = await s.post(`/commandes/${commandeDe(s, 'Brigitte')}/contrat`, { prix: 'garder' }, s.collab);
+  assert.equal(r.status, 302);
+  const d = dernierContrat(s);
+  assert.deepEqual(decomposition(d), [[3300000, 1600000, 2695000, 441000, 8036000, 3300000]]);
+  assert.equal(verrouAchat(s, 'Sportage'), 3300000);
+  // 3 270 000 versés : il reste 30 000 du prix d'achat du contrat
+  assert.deepEqual(echeancier(d), [['acompte', null, 3270000], ['achat', null, 30000], ['solde', null, 2041000], ['douane', null, 2695000]]);
+  await s.fermer();
+});
+
+test('mêmes prix refusé quand ni les coûts du jour ni le contrat remplacé ne redonnent le prix verrouillé', async () => {
+  const s = await demarrer({ donnees: true });
+  await emettre(s, 'Carole Mba');
+  // la Maxcruz est annulée : la 1re i30, sans châssis, prend son rang dans le contrat remplacé ; son transport change
+  s.db.prepare("UPDATE vehicules SET annulee = 1 WHERE modele = 'Maxcruz'").run();
+  s.db.prepare("UPDATE vehicules SET transport = 900000 WHERE id = (SELECT MIN(id) FROM vehicules WHERE modele = 'i30 GDI' AND client_id = ?)")
+    .run(idClient(s, 'Carole Mba'));
+  const r = await s.post(`/commandes/${commandeDe(s, 'Carole Mba')}/contrat`, { prix: 'garder' }, s.collab);
+  assert.equal(r.status, 409);
+  assert.match(await r.text(), /prix recalculés/);
+  assert.equal(s.db.prepare("SELECT COUNT(*) n FROM documents WHERE type = 'contrat' AND etat <> 'remplace'").get().n, 1);
+  await s.fermer();
+});
+
+test('une ristourne n’est pas quittancée comme un versement : elle a sa propre ligne', async () => {
+  const s = await demarrer({ donnees: true });
+  await emettre(s, 'Brigitte');
+  const v = s.db.prepare("SELECT id FROM vehicules WHERE modele = 'Sportage'").get().id;
+  s.db.prepare('UPDATE vehicules SET douane_reelle = 2000000 WHERE id = ?').run(v);
+  assert.equal((await s.post(`/vehicules/${v}/ristourne`, { montant: '500 000', motif: 'facture du transitaire' }, s.admin)).status, 302);
+  const r = await s.post(`/commandes/${commandeDe(s, 'Brigitte')}/contrat`, { prix: 'garder' }, s.collab);
+  const texte = await (await s.get(r.headers.get('location'), s.collab)).text();
+  const d = dernierContrat(s);
+  // 3 270 000 versés + 500 000 de ristourne paient le prix d'achat (3 300 000) et 470 000 du transport
+  assert.equal(d.acompte, 3270000);
+  assert.deepEqual(echeancier(d), [['acompte', null, 3270000], ['ristourne', null, 500000], ['solde', null, 1571000], ['douane', null, 2695000]]);
+  assert.equal(d.echeancier.reduce((t, x) => t + x.montant, 0), d.total);
+  assert.ok(texte.includes('la somme de <span class="montant">3 270 000 F CFA</span>'));
+  assert.ok(texte.includes('une ristourne de <span class="montant">500 000 F CFA</span>'));
+  assert.ok(!texte.includes('3 770 000'));
+  assert.ok(!texte.includes('Ristourne accordée sur la douane : '));
+  await s.fermer();
+});
+
+test('deux contrats ne quittancent jamais deux fois le même argent', async () => {
+  const s = await demarrer();
+  await s.post('/clients', { nom: 'Irène' }, s.collab);
+  const irene = idClient(s, 'Irène');
+  const commander = async (modele, achat, transport) => {
+    await s.post(`/clients/${irene}/commandes`, { mode: 'deux' }, s.collab);
+    const cmd = s.db.prepare('SELECT MAX(id) id FROM commandes').get().id;
+    await s.post('/vehicules', { type: 'vente', commande_id: cmd, marque: 'Hyundai', modele, achat, transport }, s.collab);
+    return cmd;
+  };
+  const c1 = await commander('Avante', '1 800 000', '800 000');
+  await s.post(`/clients/${irene}/mouvements`, { sens: 'entree', montant: '3 000 000', date: '2026-11-10', mode: 'especes' }, s.collab);
+  await s.post(`/commandes/${c1}/contrat`, {}, s.collab);
+  s.aujourdhui = '2026-11-20';
+  const c2 = await commander('Santa Fe', '3 000 000', '1 600 000');
+  await s.post(`/commandes/${c2}/contrat`, {}, s.collab);
+  const [d1, d2] = s.db.prepare("SELECT donnees FROM documents WHERE type = 'contrat' ORDER BY id").all().map(d => JSON.parse(d.donnees));
+  // dans le compte, le prix d'achat de la Santa Fe (20/11) prend 1 200 000 avant le solde de l'Avante ;
+  // mais les 3 000 000 reçus sont déjà quittancés par le 1er contrat, toujours valable
+  assert.deepEqual([d1.acompte, d2.acompte], [3000000, 0]);
+  assert.deepEqual(echeancier(d2), [['achat', null, 3000000], ['solde', null, 2014000], ['douane', null, 2530000]]);
+  assert.equal(d2.echeancier.reduce((t, x) => t + x.montant, 0), d2.total);
   await s.fermer();
 });

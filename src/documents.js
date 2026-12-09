@@ -50,7 +50,8 @@ const somme = (liste, f) => liste.reduce((s, x) => s + f(x), 0);
 
 // L'échéancier du contrat vient du compte du client à la date du contrat : ses lignes, réduites aux voitures de cette commande.
 // Une ligne partagée avec une autre commande (même conteneur) se paie d'abord pour la plus ancienne, comme les contrats déjà émis.
-function echeancierDuContrat(compte, commandeId, pluriel) {
+// ristournes : celles des voitures de la commande ; dejaQuittance : les acomptes des autres contrats valables du client.
+function echeancierDuContrat(compte, commandeId, pluriel, { ristournes, dejaQuittance }) {
   const part = (l, v) => l.type === 'achat' ? v.prix.aLaCommande : l.type === 'douane' ? v.prix.douane
     : (v.mode === 'unique' ? v.prix.total : v.prix.horsDouane) - v.prix.aLaCommande;
   const lignes = compte.lignes.filter(l => l.type !== 'penalite').map(l => {
@@ -61,11 +62,23 @@ function echeancierDuContrat(compte, commandeId, pluriel) {
     return { ...l, voitures: voitures.filter(v => v.commande_id === commandeId), montant, paye, reste: montant - paye };
   }).filter(l => l.voitures.length);
 
+  // Le compte paie les lignes avec les ristournes comme avec l'argent reçu : une ristourne a sa ligne, elle n'est pas quittancée.
+  // L'argent déjà quittancé par un autre contrat valable n'est pas quittancé une 2e fois : il reste dû ici, sur les dernières lignes.
+  const paye = somme(lignes, l => l.paye);
+  const ristourne = Math.min(ristournes, paye);
+  const acompte = Math.min(paye - ristourne, Math.max(0, compte.recu - dejaQuittance));
+  let enTrop = paye - ristourne - acompte;
+  for (const l of lignes.toReversed()) {
+    const r = Math.min(l.paye, enTrop);
+    l.reste += r;
+    enTrop -= r;
+  }
+
   const numero = id => compte.vehicules.find(v => v.conteneur?.id === id)?.conteneur.numero ?? null;
   const achats = lignes.filter(l => l.type === 'achat' && l.reste > 0);
-  const acompte = somme(lignes, l => l.paye);
   const echeancier = [
     { type: 'acompte', conteneur: null, libelle: 'Acompte', montant: acompte, moment: 'Déjà versé à la signature du présent acte' },
+    { type: 'ristourne', conteneur: null, libelle: 'Ristourne accordée sur la douane', montant: ristourne, moment: 'Déjà accordée par le Vendeur' },
     { type: 'achat', conteneur: null, montant: somme(achats, l => l.reste), moment: 'À la signature du présent acte',
       libelle: achats.every(l => l.voitures[0].prix.forfait) ? 'Montant payable à la commande' : 'Reste du prix d’achat' },
   ];
@@ -85,7 +98,8 @@ function echeancierDuContrat(compte, commandeId, pluriel) {
 // Émet le contrat d'une commande : verrouille le prix client de chaque voiture, remplace le contrat précédent
 // s'il y en a un, et fige toutes les données dans le document.
 // garderPrix (« Nouveau contrat, mêmes prix ») : une voiture déjà verrouillée garde ses verrous ; seul un prix d'achat
-// pas encore verrouillé l'est, au montant que le compte retient déjà.
+// pas encore verrouillé l'est, au montant que le compte retient déjà. Si ses coûts du jour ne redonnent plus ses prix
+// verrouillés, sa décomposition (prix d'achat, transport) est reprise du contrat remplacé, sinon le contrat est refusé.
 export function emettreContrat(db, commandeId, utilisateur, aujourdhui, { garderPrix = false } = {}) {
   const commande = db.prepare('SELECT * FROM commandes WHERE id = ?').get(commandeId);
   if (!commande) throw new Refus(404, 'Cette commande n’existe pas.');
@@ -95,23 +109,42 @@ export function emettreContrat(db, commandeId, utilisateur, aujourdhui, { garder
     throw new Refus(409, 'Ajoutez d’abord une voiture à cette commande.');
 
   return transaction(db, () => {
+    const ancien = db.prepare("SELECT id, numero, donnees FROM documents WHERE commande_id = ? AND type = 'contrat' AND etat <> 'remplace' ORDER BY id DESC LIMIT 1").get(commandeId);
+    const duContrat = ancien ? JSON.parse(ancien.donnees).vehicules : [];
+    const transports = new Map(); // voiture → transport du contrat remplacé
     // le prix se recalcule à partir des coûts actuels, puis il est verrouillé
-    for (const v of db.prepare(VOITURES_DE_LA_COMMANDE).all(commandeId)) {
+    for (const [rang, v] of db.prepare(VOITURES_DE_LA_COMMANDE).all(commandeId).entries()) {
       if (garderPrix && v.verrou_hors_douane != null) {
-        if (v.verrou_achat == null) db.prepare('UPDATE vehicules SET verrou_achat = ? WHERE id = ?').run(prixVehicule(v).aLaCommande, v.id);
+        const h = v.verrou_hors_douane, d = v.verrou_douane ?? 0;
+        let achat = prixVehicule(v).aLaCommande;
+        const p = prixVehicule({ ...v, achat, verrou_hors_douane: null, verrou_douane: null, verrou_achat: null });
+        if (v.forfait == null && (p.horsDouane !== h || p.douane !== d)) {
+          // les coûts ont changé depuis le verrou (ou la reprise a pris un achat modifié) : la décomposition imprimée
+          // doit redonner le prix verrouillé, on la reprend de la même voiture dans le contrat remplacé
+          const e = (v.chassis && duContrat.find(x => x.chassis === v.chassis)) || duContrat[rang];
+          if (!e || e.achat == null || e.transport == null || e.total !== h + d || e.douane !== d)
+            throw new Refus(409, `Les coûts de ${libelleVoiture(v)} ont changé depuis son prix verrouillé, et le contrat remplacé ne permet pas de retrouver sa décomposition : remettez le prix d’achat et le transport du contrat, ou émettez un nouveau contrat aux prix recalculés.`);
+          achat = Math.min(e.achat, h);
+          transports.set(v.id, e.transport);
+        }
+        db.prepare('UPDATE vehicules SET verrou_achat = ? WHERE id = ?').run(achat, v.id);
         continue;
       }
       const prix = prixVehicule({ ...v, verrou_hors_douane: null, verrou_douane: null, verrou_achat: null });
       db.prepare('UPDATE vehicules SET verrou_hors_douane = ?, verrou_douane = ?, verrou_achat = ? WHERE id = ?').run(prix.horsDouane, prix.douane, prix.aLaCommande, v.id);
     }
     const voitures = db.prepare(VOITURES_DE_LA_COMMANDE).all(commandeId).map(v => ({ ...v, prix: prixVehicule(v) }));
-    const ancien = db.prepare("SELECT id, numero FROM documents WHERE commande_id = ? AND type = 'contrat' AND etat <> 'remplace' ORDER BY id DESC LIMIT 1").get(commandeId);
     if (ancien) db.prepare("UPDATE documents SET etat = 'remplace' WHERE id = ?").run(ancien.id);
 
     const compte = compteClient(db, commande.client_id, aujourdhui);
     const total = somme(voitures, v => v.prix.total);
     const douane = somme(voitures, v => v.prix.douane);
-    const { acompte, echeancier } = echeancierDuContrat(compte, commandeId, voitures.length > 1);
+    const { acompte, echeancier } = echeancierDuContrat(compte, commandeId, voitures.length > 1, {
+      ristournes: db.prepare(`SELECT COALESCE(SUM(r.montant), 0) t FROM ristournes r JOIN vehicules v ON v.id = r.vehicule_id
+        WHERE v.commande_id = ? AND r.annule = 0`).get(commandeId).t,
+      dejaQuittance: db.prepare(`SELECT COALESCE(SUM(json_extract(d.donnees, '$.acompte')), 0) t FROM documents d JOIN commandes c ON c.id = d.commande_id
+        WHERE c.client_id = ? AND d.type = 'contrat' AND d.etat <> 'remplace' AND d.commande_id <> ?`).get(commande.client_id, commandeId).t,
+    });
 
     // Le délai de paiement écrit dans ce contrat reste celui de la commande, même si le réglage change ensuite.
     const delaiJours = Number(reglage(db, 'delai_jours')) || 10;
@@ -128,9 +161,10 @@ export function emettreContrat(db, commandeId, utilisateur, aujourdhui, { garder
         // le prix d'achat est celui verrouillé (celui de l'échéancier) ; un forfait ne montre ni achat ni transport
         vehicules: voitures.map(v => {
           const achat = v.prix.forfait ? null : v.prix.aLaCommande;
+          const transport = v.prix.forfait ? null : transports.get(v.id) ?? v.transport;
           return {
-            ...designation(v), forfait: v.prix.forfait, achat, transport: v.prix.forfait ? null : v.transport, douane: v.prix.douane,
-            fraisService: v.prix.forfait ? null : v.prix.horsDouane - achat - (v.transport ?? 0), total: v.prix.total, aLaCommande: v.prix.aLaCommande,
+            ...designation(v), forfait: v.prix.forfait, achat, transport, douane: v.prix.douane,
+            fraisService: v.prix.forfait ? null : v.prix.horsDouane - achat - (transport ?? 0), total: v.prix.total, aLaCommande: v.prix.aLaCommande,
           };
         }),
         total, acompte, echeancier,
