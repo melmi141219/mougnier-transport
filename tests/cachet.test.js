@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { demarrer } from './aide.js';
@@ -60,5 +61,16 @@ test('l’administrateur peut retirer le cachet des documents ; la signature n�
   assert.ok(aLeCachet(await (await s.get(doc, s.collab)).text()));
   for (const chemin of ['/signature-eric.png', '/signature.png', '/vues/documents/signature-eric.png'])
     assert.notEqual((await s.get(chemin)).status, 200, chemin);
+  await s.fermer();
+});
+
+test('chaque page imprimée porte « N° … — page x / y », et « Fait à » reste avec les signatures', async () => {
+  const s = await demarrer({ donnees: true });
+  const contrat = await (await s.get((await s.post(`/commandes/${commandeDe(s, 'Fabrice')}/contrat`, {}, s.collab)).headers.get('location'), s.collab)).text();
+  assert.match(contrat, /^<!doctype html>\n<html lang="fr" data-numero="MT-C-2026-001">\n/);
+  const css = fs.readFileSync(new URL('../public/impression.css', import.meta.url), 'utf8');
+  for (const regle of [':root { --numero: attr(data-numero); }', '@bottom-center { content: "N° " var(--numero, "") " — page " counter(page) " / " counter(pages);',
+    'p:has(+ .signatures) { break-after: avoid; }'])
+    assert.ok(css.includes(regle), regle);
   await s.fermer();
 });

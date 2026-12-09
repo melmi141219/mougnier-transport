@@ -1,5 +1,8 @@
 /* Contrats, reçus, procès-verbaux : une feuille A4 propre, à l'écran comme à l'impression. */
-@page { size: A4; margin: 18mm; }
+/* « N° … — page x / y » au bas de chaque page (Edge et Chrome récents) : une page signée ne se détache pas du document.
+   Le numéro vient de <html data-numero> : la politique de sécurité interdit les styles dans la page. */
+:root { --numero: attr(data-numero); }
+@page { size: A4; margin: 18mm; @bottom-center { content: "N° " var(--numero, "") " — page " counter(page) " / " counter(pages); font: 9pt "Segoe UI", Arial, sans-serif; color: #444; } }
 body { margin: 0; background: #e9e7e0; color: #111; font: 11.5pt/1.45 "Segoe UI", Arial, sans-serif; }
 .barre-doc { background: #0d2440; color: #fff; padding: .6rem 1rem; display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
 .barre-doc a { color: #fff; }
@@ -12,7 +15,7 @@ body { margin: 0; background: #e9e7e0; color: #111; font: 11.5pt/1.45 "Segoe UI"
 .entete .marque em { color: #9a7420; }
 .entete small { display: block; color: #444; }
 h1 { font-size: 15pt; text-align: center; margin: .5rem 0 1rem; }
-h2 { font-size: 12pt; margin: 1.1rem 0 .4rem; }
+h2 { font-size: 12pt; margin: 1.1rem 0 .4rem; break-after: avoid; }
 p { margin: .4rem 0; text-align: justify; }
 ol { margin: .4rem 0; padding-left: 1.3rem; }
 li { margin: .25rem 0; text-align: justify; }
@@ -21,6 +24,7 @@ th, td { border: 1px solid #777; padding: .3rem .5rem; text-align: left; vertica
 th { background: #eee; }
 .montant { text-align: right; white-space: nowrap; }
 .signatures { break-inside: avoid; margin-top: 1.2rem; }
+p:has(+ .signatures) { break-after: avoid; } /* « Fait à … » reste avec les signatures */
 .signatures td { height: 38mm; width: 50%; }
 /* cachet rond et signature du directeur, superposés comme sur un document tamponné */
 .cachet { position: relative; height: 32mm; margin-top: 1mm; }

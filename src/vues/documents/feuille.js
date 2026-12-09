@@ -48,7 +48,7 @@ export function cachet(doc, entreprise) {
 export function feuille({ doc, donnees, corps, actions = '' }) {
   const e = donnees.entreprise;
   return String(html`<!doctype html>
-<html lang="fr">
+<html lang="fr" data-numero="${doc.numero}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
