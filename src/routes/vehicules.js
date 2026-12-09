@@ -18,16 +18,21 @@ function lire(corps, type) {
     kilometrage: entierFacultatif(corps.kilometrage, 'Kilométrage'),
     achat: montantFacultatif(corps.achat, 'Prix d’achat'), transport: montantFacultatif(corps.transport, 'Transport'),
     arrondi: montantSigne(corps.arrondi, 'Arrondi ou remise'), forfait: montantFacultatif(corps.forfait, 'Forfait'),
+    a_la_commande: montantFacultatif(corps.a_la_commande, 'À payer à la commande'),
     notes: texte(corps.notes, 1000),
   };
   if (!v.marque || !v.modele) throw new Refus(400, 'La marque et le modèle sont obligatoires.');
+  if (v.a_la_commande !== null && v.forfait === null)
+    throw new Refus(400, 'Le montant à payer à la commande se saisit seulement pour une voiture au forfait : pour un prix calculé, c’est le prix d’achat.');
+  if (v.a_la_commande > v.forfait)
+    throw new Refus(400, `Le montant à payer à la commande doit être au plus le forfait (${fcfa(v.forfait)}).`);
   if (type === 'vente' && v.forfait === null && (v.achat === null || v.transport === null))
     throw new Refus(400, 'Pour une vente, indiquez le prix d’achat et le transport, ou bien un forfait.');
   if (type === 'vente' && prixVehicule(v).horsDouane <= 0)
     throw new Refus(400, 'Avec cette remise, le prix de la voiture serait nul ou négatif. Vérifiez le montant de la remise.');
   return v;
 }
-// Une voiture au forfait a tout son prix dans le solde d'avant l'arrivée (douane comprise) :
+// Une voiture au forfait a tout son prix avant l'arrivée (douane comprise), dont la part saisie « à payer à la commande » :
 // il n'y a rien à changer au mode de paiement de la commande ni aux échéances des autres voitures.
 
 // Crée une voiture : formulaire « Nouvelle voiture », et proposition du fournisseur retenue comme nouvelle voiture.
@@ -44,8 +49,8 @@ export function creerVoiture(db, type, corps) {
   }
   const v = lire(corps, type);
   const id = db.prepare(`
-    INSERT INTO vehicules (type, client_id, commande_id, marque, modele, version, annee, couleur, energie_boite, chassis, kilometrage, achat, transport, arrondi, forfait, notes)
-    VALUES (:type, :client_id, :commande_id, :marque, :modele, :version, :annee, :couleur, :energie_boite, :chassis, :kilometrage, :achat, :transport, :arrondi, :forfait, :notes)`)
+    INSERT INTO vehicules (type, client_id, commande_id, marque, modele, version, annee, couleur, energie_boite, chassis, kilometrage, achat, transport, arrondi, forfait, a_la_commande, notes)
+    VALUES (:type, :client_id, :commande_id, :marque, :modele, :version, :annee, :couleur, :energie_boite, :chassis, :kilometrage, :achat, :transport, :arrondi, :forfait, :a_la_commande, :notes)`)
     .run({ ...v, type, client_id: clientId, commande_id: commandeId }).lastInsertRowid;
   return { id: Number(id), clientId };
 }
@@ -71,6 +76,7 @@ export function routesVehicules(app, { db, horloge }) {
     ${champ('Transport jusqu’à Libreville (F)', 'transport', v.transport)}
     ${champ('Arrondi ou remise (F)', 'arrondi', v.arrondi || '', { aide: 'Négatif pour une remise : -8 000' })}
     ${champ('Ou forfait tout compris (F)', 'forfait', v.forfait, { aide: 'Laisser vide si le prix est calculé' })}
+    ${champ('À payer à la commande (F)', 'a_la_commande', v.a_la_commande, { aide: 'Pour un forfait : ce que le client paie à la commande. Laisser vide si rien.' })}
     ${champ('Notes', 'notes', v.notes)}
   </div>`;
 
@@ -156,7 +162,8 @@ export function routesVehicules(app, { db, horloge }) {
       ${v.type === 'vente' ? html`<h2>Prix client</h2>
       ${prix.verrouille ? html`<p class="note">Prix client verrouillé par le contrat : il ne change plus, même si les coûts ci-dessous sont modifiés.</p>` : ''}
       <div class="defile"><table>
-        ${prix.forfait ? html`<tr><td>Forfait tout compris (douane comprise)</td><td class="montant">${fcfa(prix.total)}</td></tr>` : html`
+        ${prix.forfait ? html`<tr><td>Forfait tout compris (douane comprise)</td><td class="montant">${fcfa(prix.total)}</td></tr>
+        ${prix.aLaCommande ? html`<tr><td>À payer à la commande</td><td class="montant">${fcfa(prix.aLaCommande)}</td></tr>` : ''}` : html`
         <tr><td>Achat en Corée</td><td class="montant">${v.achat === null ? '—' : fcfa(v.achat)}</td></tr>
         <tr><td>Transport</td><td class="montant">${v.transport === null ? '—' : fcfa(v.transport)}</td></tr>
         <tr><td>Hors douane (achat + transport + frais de 9 % ± arrondi)</td><td class="montant">${fcfa(prix.horsDouane)}</td></tr>
@@ -196,7 +203,7 @@ export function routesVehicules(app, { db, horloge }) {
     const v = lire(req.body, ancienne.type);
     db.prepare(`UPDATE vehicules SET marque = :marque, modele = :modele, version = :version, annee = :annee, couleur = :couleur,
       energie_boite = :energie_boite, chassis = :chassis, kilometrage = :kilometrage, achat = :achat, transport = :transport,
-      arrondi = :arrondi, forfait = :forfait, notes = :notes WHERE id = :id`).run({ ...v, id: ancienne.id });
+      arrondi = :arrondi, forfait = :forfait, a_la_commande = :a_la_commande, notes = :notes WHERE id = :id`).run({ ...v, id: ancienne.id });
     res.redirect(302, `/vehicules/${ancienne.id}`);
   });
 
