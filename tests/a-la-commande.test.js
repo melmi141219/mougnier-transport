@@ -46,5 +46,14 @@ test('la collaboratrice enregistre le formulaire tel qu’affiché : le montant 
   assert.equal((await s.post('/vehicules/' + id, { ...champs, notes: 'Couleur à confirmer' }, s.collab)).status, 302);
   assert.deepEqual({ ...s.db.prepare('SELECT forfait, a_la_commande, notes FROM vehicules WHERE id = ?').get(id) },
     { forfait: 4000000, a_la_commande: 1500000, notes: 'Couleur à confirmer' });
+  // la modification écrit bien la valeur saisie, et le champ peut être vidé
+  const enBase = () => s.db.prepare('SELECT a_la_commande FROM vehicules WHERE id = ?').get(id).a_la_commande;
+  assert.equal((await s.post('/vehicules/' + id, { ...champs, a_la_commande: '2 000 000' }, s.collab)).status, 302);
+  assert.equal(enBase(), 2000000);
+  assert.equal((await s.post('/vehicules/' + id, { ...champs, a_la_commande: '' }, s.collab)).status, 302);
+  assert.equal(enBase(), null);
+  // « entier supérieur à 0 » : 0 est refusé
+  assert.equal((await s.post('/vehicules/' + id, { ...champs, a_la_commande: '0' }, s.collab)).status, 400);
+  assert.equal(enBase(), null);
   await s.fermer();
 });
