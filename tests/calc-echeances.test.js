@@ -96,6 +96,23 @@ test('prix d’achat d’abord : 2 voitures, 2 conteneurs, une commande', () => 
   assert.deepEqual(resteAchatAvant(l, s3), { montant: 800000, vehiculeIds: [2] }); // l'achat déjà payé n'est pas cité
 });
 
+test('le prix d’achat d’une commande plus récente passe avant le solde d’une commande plus ancienne', () => {
+  const l = echeances({ recu: 1800000 + 3000000, penalites: [], aujourdhui: '2026-12-09', vehicules: [
+    V(1, P(1800000, 800000), 'deux', C(3, { eta: '2027-01-04' }), null, null, '2026-11-01'),
+    V(2, P(3000000, 1600000), 'deux', C(4, { eta: '2027-02-02' }), null, null, '2026-12-01')] });
+  assert.deepEqual(l.filter(x => x.type === 'achat').map(x => [x.vehiculeIds[0], x.exigibleLe, x.reste]),
+    [[1, '2026-11-01', 0], [2, '2026-12-01', 0]]);
+  const s3 = l.find(x => x.type === 'solde' && x.conteneurId === 3);
+  assert.deepEqual([s3.montant, s3.paye, s3.reste], [1034000, 0, 1034000]); // 2 834 000 − 1 800 000, rien de versé
+});
+
+test('à la même date : la pénalité, puis le prix d’achat, puis le solde', () => {
+  const l = echeances({ recu: 1000000, aujourdhui: '2026-12-10', penalites: [{ id: 1, montant: 50000, date: '2026-12-10' }], vehicules: [
+    V(1, P(1800000, 800000), 'deux', C(7, { eta: '2026-12-10', date_arrivee: '2026-12-10' }), null, null, '2026-12-10')] });
+  // douane sans facture : triée en dernier
+  assert.deepEqual(l.map(x => [x.type, x.paye]), [['penalite', 50000], ['achat', 950000], ['solde', 0], ['douane', 0]]);
+});
+
 test('commande postérieure à l’arrivée : le conteneur déjà payé reste payé, sans malus', () => {
   const l = echeances({ recu: 2834000, penalites: [], aujourdhui: '2026-12-20', vehicules: [
     V(1, P(1800000, 800000), 'deux', C(7, { eta: '2026-12-01', date_arrivee: '2026-12-01' }), '2026-12-01'),
