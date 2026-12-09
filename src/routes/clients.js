@@ -154,9 +154,15 @@ export function routesClients(app, { db, horloge }) {
           </tr>`)}</tbody>
         </table></div>
         <div class="actions"><a class="bouton secondaire petit" href="/vehicules/nouveau?commande=${cmd.id}">Ajouter une voiture</a>
-          ${cmd.contrat_papier || !compte.vehicules.some(v => v.commande_id === cmd.id) ? '' : html`<form method="post" action="/commandes/${cmd.id}/contrat"
-            data-confirmer="${contratDe(cmd.id) ? 'Émettre un nouveau contrat ? Il remplacera le précédent et reprendra les prix actuels.' : 'Émettre le contrat ? Le prix client sera verrouillé.'}">
-            <button class="bouton petit">${contratDe(cmd.id) ? 'Émettre un nouveau contrat' : 'Émettre le contrat'}</button></form>`}
+          ${cmd.contrat_papier || !compte.vehicules.some(v => v.commande_id === cmd.id) ? '' : contratDe(cmd.id) ? html`<form method="post" action="/commandes/${cmd.id}/contrat"
+            data-confirmer="Émettre un nouveau contrat aux mêmes prix ? Il remplacera le précédent ; les prix déjà verrouillés ne changent pas.">
+            <input type="hidden" name="prix" value="garder">
+            <button class="bouton petit">Nouveau contrat, mêmes prix</button></form>
+          <form method="post" action="/commandes/${cmd.id}/contrat"
+            data-confirmer="Émettre un nouveau contrat aux prix recalculés ? Il remplacera le précédent et reprendra les prix actuels : ce que doit le client peut changer.">
+            <button class="bouton secondaire petit">Nouveau contrat, prix recalculés</button></form>` : html`<form method="post" action="/commandes/${cmd.id}/contrat"
+            data-confirmer="Émettre le contrat ? Le prix client sera verrouillé.">
+            <button class="bouton petit">Émettre le contrat</button></form>`}
           ${contratDe(cmd.id) ? html`<a href="/documents/${contratDe(cmd.id).id}">Contrat n° ${contratDe(cmd.id).numero}</a>` : ''}
           ${cmd.contrat_papier || contratDe(cmd.id) || !compte.vehicules.some(v => v.commande_id === cmd.id) ? '' : html`<form method="post" action="/commandes/${cmd.id}/papier"
             data-confirmer="Un contrat papier est déjà signé pour cette commande ? Le prix client sera verrouillé et la plateforme n’émettra pas de contrat.">

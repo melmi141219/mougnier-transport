@@ -11,6 +11,8 @@ const emettre = async (s, nom, cookie = s.collab) => {
   return { r, texte: r.status === 302 ? await (await s.get(r.headers.get('location'), s.collab)).text() : await r.text() };
 };
 const occurrences = (texte, motif) => texte.split(motif).length - 1;
+const dernierContrat = s => JSON.parse(s.db.prepare("SELECT donnees FROM documents WHERE type = 'contrat' ORDER BY id DESC").get().donnees);
+const echeancier = d => d.echeancier.map(x => [x.type, x.conteneur, x.montant]);
 
 test('contrat de Brigitte : montants, échéancier, clauses', async () => {
   const s = await demarrer({ donnees: true });
@@ -18,11 +20,16 @@ test('contrat de Brigitte : montants, échéancier, clauses', async () => {
   const { r, texte } = await emettre(s, 'Brigitte');
   assert.equal(r.status, 302);
   for (const attendu of ['MT-C-2026-001', '20/11/2026', 'Brigitte', 'Sportage', '8 036 000', 'huit millions trente-six mille',
-    '3 300 000', '1 600 000', '2 695 000', '441 000', '3 270 000', '2 071 000', "vendu en l'état", 'Corée du Sud',
+    '3 300 000', '1 600 000', '2 695 000', '441 000', '3 270 000', '2 041 000', 'vendu en l’état', 'Corée du Sud',
     'communiqués ultérieurement', 'dans un délai de 10 jours', '0,5 % par jour de retard, plafonné à 10 %',
-    'magasinage, surestaries', "sauf les frais et malus de retard prévus à l'article 5",
-    'Dès la fin des démarches du transitaire', 'Eric Patrick MOUGNIER', 'juridictions compétentes de Libreville', 'Lu et approuvé'])
+    'magasinage, surestaries', 'sauf les frais et malus de retard prévus à l’article 5', 'Acte de vente de véhicule avec',
+    'Reste du prix d’achat', 'Transport et frais — conteneur communiqué ultérieurement', 'Douane — conteneur communiqué ultérieurement',
+    'Dès la fin des démarches du transitaire, avant la remise du véhicule', 'le prix d’achat du véhicule, puis son transport, puis la douane',
+    'Le véhicule reste la propriété du Vendeur jusqu’au paiement intégral des sommes qui le concernent',
+    'Eric Patrick MOUGNIER', 'juridictions compétentes de Libreville', 'Lu et approuvé'])
     assert.ok(texte.includes(attendu), attendu);
+  // 3 270 000 versés paient d'abord le prix d'achat (3 300 000) : il en reste 30 000, puis le transport et la douane
+  assert.deepEqual(echeancier(dernierContrat(s)), [['acompte', null, 3270000], ['achat', null, 30000], ['solde', null, 2041000], ['douane', null, 2695000]]);
   await s.fermer();
 });
 
@@ -66,8 +73,9 @@ test('pas de contrat pour un contrat papier, une commande vide ou inconnue', asy
 test('forfait (Fabrice) : acompte, un seul solde, pas de ligne douane ni de décomposition', async () => {
   const s = await demarrer({ donnees: true });
   const { texte } = await emettre(s, 'Fabrice');
-  for (const attendu of ['5 500 000', 'cinq millions cinq cent mille', '2 000 000', '3 500 000', 'payable en une seule fois', 'ESSAI000000000003', 'TSTU0000003'])
+  for (const attendu of ['5 500 000', 'cinq millions cinq cent mille', '2 000 000', '3 500 000', 'Solde — conteneur TSTU0000003', 'ESSAI000000000003', 'TSTU0000003'])
     assert.ok(texte.includes(attendu), attendu);
+  assert.deepEqual(echeancier(dernierContrat(s)), [['acompte', null, 2000000], ['solde', 'TSTU0000003', 3500000]]);
   assert.ok(!texte.includes('Dès la fin des démarches du transitaire'));
   assert.ok(!texte.includes('Frais de service'));
   await s.fermer();
@@ -77,8 +85,11 @@ test('plusieurs voitures (Carole) : une désignation par voiture, total 19 844 0
   const s = await demarrer({ donnees: true });
   const { texte } = await emettre(s, 'Carole Mba');
   assert.equal(occurrences(texte, 'N° de châssis'), 3);
-  for (const attendu of ['19 844 000', 'dix-neuf millions huit cent quarante-quatre mille', '6 500 000', '6 689 000', '6 655 000', 'les véhicules'])
+  for (const attendu of ['19 844 000', 'dix-neuf millions huit cent quarante-quatre mille', '6 500 000', 'les véhicules', 'Acte de vente de véhicules'])
     assert.ok(texte.includes(attendu), attendu);
+  // 6 500 000 = 3 900 000 + 2 500 000 + 100 000 des trois prix d'achat ; Maxcruz 5 995 000 − 3 900 000 ; i30 2 × (3 597 000 − 2 500 000)
+  assert.deepEqual(echeancier(dernierContrat(s)), [['acompte', null, 6500000], ['achat', null, 2400000], ['solde', 'TSTU0000003', 2095000],
+    ['douane', 'TSTU0000003', 3025000], ['solde', null, 2194000], ['douane', null, 3630000]]);
   await s.fermer();
 });
 
@@ -167,5 +178,90 @@ test('un ancien contrat (données sans version) s’affiche au caractère près 
   }
   s.db.prepare("UPDATE reglages SET valeur = '1' WHERE cle = 'cachet_actif'").run();
   assert.match(await (await s.get('/documents/1', s.collab)).text(), /class="cachet"/);
+  await s.fermer();
+});
+
+test('deux conteneurs (Alice) : prix d’achat, puis transport et douane conteneur par conteneur, au pluriel', async () => {
+  const s = await demarrer({ donnees: true });
+  const ct = numero => s.db.prepare('SELECT id FROM conteneurs WHERE numero = ?').get(numero).id;
+  s.db.prepare("UPDATE conteneurs SET eta = '2027-01-04' WHERE numero = 'TSTU0000001'").run();
+  s.db.prepare("UPDATE conteneurs SET eta = '2027-02-02' WHERE numero = 'TSTU0000003'").run();
+  s.db.prepare("UPDATE vehicules SET conteneur_id = ? WHERE modele = 'Avante'").run(ct('TSTU0000001'));
+  s.db.prepare("UPDATE vehicules SET conteneur_id = ? WHERE modele = 'Santa Fe'").run(ct('TSTU0000003'));
+  s.aujourdhui = '2026-12-09';
+  const { texte } = await emettre(s, 'Alice');
+  const d = dernierContrat(s);
+  assert.equal(d.version, 2);
+  // 4 090 000 = 1 800 000 (Avante) + 2 290 000 (Santa Fe) ; Avante 2 834 000 − 1 800 000 ; Santa Fe 5 014 000 − 3 000 000
+  assert.deepEqual(echeancier(d), [['acompte', null, 4090000], ['achat', null, 710000], ['solde', 'TSTU0000001', 1034000],
+    ['douane', 'TSTU0000001', 1430000], ['solde', 'TSTU0000003', 2014000], ['douane', 'TSTU0000003', 2530000]]);
+  assert.equal(d.echeancier.reduce((t, x) => t + x.montant, 0), d.total);
+  assert.equal(d.total, 11808000);
+  assert.deepEqual(d.vehicules.map(v => v.aLaCommande), [1800000, 3000000]);
+  assert.equal(occurrences(texte, 'à l’arrivée de ce conteneur à Libreville'), 2);
+  for (const attendu of ['Acte de vente de véhicules avec', 'Transport et frais — conteneur TSTU0000001', 'Douane — conteneur TSTU0000003',
+    'Reste du prix d’achat', 'avant la remise des véhicules de ce conteneur',
+    'Les versements de l’Acquéreur règlent d’abord le prix d’achat des véhicules, puis leur transport, puis la douane, dans l’ordre des échéances.',
+    'après paiement intégral des sommes qui le concernent et du prix d’achat des autres véhicules commandés par l’Acquéreur',
+    'Chaque véhicule reste la propriété du Vendeur', 'leur transport jusqu’à Libreville et leur dédouanement',
+    'les sommes versées pour ce véhicule', 'remettre le véhicule concerné en vente', 'notification de l’arrivée du véhicule concerné',
+    '<span class="montant">11 808 000 F CFA</span>'])
+    assert.ok(texte.includes(attendu), attendu);
+  await s.fermer();
+});
+
+test('nouveau contrat aux mêmes prix : aucun verrou ne change, ni le total, ni l’échéancier, ni la décomposition', async () => {
+  const s = await demarrer({ donnees: true });
+  await emettre(s, 'Brigitte');
+  const verrous = () => ({ ...s.db.prepare("SELECT verrou_hors_douane h, verrou_douane d, verrou_achat a FROM vehicules WHERE modele = 'Sportage'").get() });
+  assert.deepEqual(verrous(), { h: 5341000, d: 2695000, a: 3300000 });
+  const v = s.db.prepare("SELECT id FROM vehicules WHERE modele = 'Sportage'").get().id;
+  await s.post('/vehicules/' + v, { marque: 'Kia', modele: 'Sportage', version: 'full option', achat: '3 500 000', transport: '1 600 000' }, s.collab);
+  const r = await s.post(`/commandes/${commandeDe(s, 'Brigitte')}/contrat`, { prix: 'garder' }, s.collab);
+  const texte = await (await s.get(r.headers.get('location'), s.collab)).text();
+  const [avant, apres] = s.db.prepare("SELECT donnees FROM documents WHERE type = 'contrat' ORDER BY id").all().map(x => JSON.parse(x.donnees));
+  assert.deepEqual(verrous(), { h: 5341000, d: 2695000, a: 3300000 });
+  assert.equal(compteClient(s.db, idClient(s, 'Brigitte'), s.aujourdhui).total, 8036000);
+  assert.deepEqual([apres.total, echeancier(apres)], [avant.total, echeancier(avant)]);
+  const decomposition = d => d.vehicules.map(x => [x.achat, x.transport, x.douane, x.fraisService, x.total, x.aLaCommande]);
+  assert.deepEqual(decomposition(apres), [[3300000, 1600000, 2695000, 441000, 8036000, 3300000]]);
+  assert.ok(texte.includes('annule et remplace le contrat n° MT-C-2026-001'));
+  assert.ok(!texte.includes('3 500 000'));
+  await s.fermer();
+});
+
+test('mêmes prix : un prix d’achat pas encore verrouillé l’est une fois, une voiture ajoutée est verrouillée normalement', async () => {
+  const s = await demarrer({ donnees: true });
+  await emettre(s, 'Fabrice');
+  // comme après la reprise : un forfait sous contrat sans verrou_achat, dont Eric saisit ensuite le montant à la commande
+  s.db.prepare("UPDATE vehicules SET verrou_achat = NULL, a_la_commande = 3000000, forfait = 6000000 WHERE modele = 'K5'").run();
+  await s.post('/vehicules', { type: 'vente', commande_id: commandeDe(s, 'Fabrice'), marque: 'Kia', modele: 'Morning', forfait: '2 000 000', a_la_commande: '500 000' }, s.collab);
+  const r = await s.post(`/commandes/${commandeDe(s, 'Fabrice')}/contrat`, { prix: 'garder' }, s.collab);
+  assert.equal(r.status, 302);
+  assert.deepEqual(s.db.prepare('SELECT modele, verrou_hors_douane h, verrou_douane d, verrou_achat a FROM vehicules WHERE client_id = ? ORDER BY id')
+    .all(idClient(s, 'Fabrice')).map(x => ({ ...x })), [{ modele: 'K5', h: 5500000, d: 0, a: 3000000 }, { modele: 'Morning', h: 2000000, d: 0, a: 500000 }]);
+  // 2 000 000 versés : 2 000 000 sur les 3 000 000 dus à la commande de la K5 ; reste 1 000 000 + 500 000 (Morning)
+  const d = dernierContrat(s);
+  assert.deepEqual([d.total, echeancier(d)], [7500000, [['acompte', null, 2000000], ['achat', null, 1500000], ['solde', 'TSTU0000003', 2500000], ['solde', null, 1500000]]]);
+  assert.match(await (await s.get(r.headers.get('location'), s.collab)).text(), /Montant payable à la commande/);
+  await s.fermer();
+});
+
+test('contrat papier : le prix d’achat est verrouillé avec le reste du prix', async () => {
+  const s = await demarrer({ donnees: true });
+  await s.post(`/commandes/${commandeDe(s, 'Brigitte')}/papier`, {}, s.collab);
+  assert.equal(s.db.prepare("SELECT verrou_achat a FROM vehicules WHERE modele = 'Sportage'").get().a, 3300000);
+  await s.fermer();
+});
+
+test('la fiche propose un nouveau contrat aux mêmes prix ou aux prix recalculés', async () => {
+  const s = await demarrer({ donnees: true });
+  const fiche = async () => (await s.get(`/clients/${idClient(s, 'Brigitte')}`, s.collab)).text();
+  assert.match(await fiche(), />Émettre le contrat</);
+  await emettre(s, 'Brigitte');
+  const texte = await fiche();
+  assert.match(texte, /name="prix" value="garder">\s*<button[^>]*>Nouveau contrat, mêmes prix</);
+  assert.match(texte, />Nouveau contrat, prix recalculés</);
+  assert.doesNotMatch(texte, />Émettre/);
   await s.fermer();
 });

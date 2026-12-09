@@ -44,8 +44,9 @@ export function routesDocuments(app, { db, horloge }) {
     res.redirect(302, `/documents/${doc.id}`);
   });
 
+  // prix=garder : « Nouveau contrat, mêmes prix » ; sinon les prix sont recalculés à partir des coûts actuels.
   app.post('/commandes/:id/contrat', (req, res) => {
-    const { id } = emettreContrat(db, entier(req.params.id), req.utilisateur, horloge());
+    const { id } = emettreContrat(db, entier(req.params.id), req.utilisateur, horloge(), { garderPrix: req.body.prix === 'garder' });
     res.redirect(302, `/documents/${id}`);
   });
 
