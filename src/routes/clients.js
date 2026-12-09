@@ -8,9 +8,10 @@ import { Refus, texte, entier, dateFacultative, parmi } from '../saisie.js';
 import { ETATS, LIGNES, libelleStatut, libelleVoiture } from '../libelles.js';
 import { sectionsArgent, malusRestant } from './argent.js';
 
-const NOMS_RELANCES = { solde: 'Relance du solde avant l’arrivée', arrivee: 'Annonce de l’arrivée', douane: 'Demande de la douane', retard: 'Relance de retard' };
+const NOMS_RELANCES = { achat: 'Relance du prix d’achat', solde: 'Relance du solde avant l’arrivée', arrivee: 'Annonce de l’arrivée', douane: 'Demande de la douane', retard: 'Relance de retard' };
 const NOMS_DOCUMENTS ={ contrat: 'Contrat de vente', recu: 'Reçu', pv: 'Procès-verbal de livraison' };
-const MODES_COMMANDE =[['deux', 'Deux paiements : solde avant l’arrivée, puis douane'], ['unique', 'Un seul solde à l’arrivée (forfait)']];
+const MODES_COMMANDE = [['deux', 'Prix d’achat à la commande, transport avant l’arrivée, puis douane'], ['unique', 'Prix d’achat à la commande, puis le reste à l’arrivée (forfait)']];
+const modeCommande = mode => { const t = MODES_COMMANDE.find(([m]) => m === mode)[1]; return t[0].toLowerCase() + t.slice(1); };
 
 export function routesClients(app, { db, horloge }) {
   const trouver = req => {
@@ -89,6 +90,11 @@ export function routesClients(app, { db, horloge }) {
     const commandes = db.prepare('SELECT * FROM commandes WHERE client_id = ? ORDER BY id').all(client.id);
     const aCharge = db.prepare("SELECT * FROM vehicules WHERE client_id = ? AND type = 'charge' AND annulee = 0").all(client.id);
     const numeroConteneur = id => compte.vehicules.find(v => v.conteneur_id === id)?.conteneur.numero;
+    const libelleLigne = l => {
+      if (l.type !== 'achat') return LIGNES[l.type];
+      const v = compte.vehicules.find(x => x.id === l.vehiculeIds[0]);
+      return `${v.prix.forfait ? LIGNES.achat_forfait : LIGNES.achat} — ${libelleVoiture(v)}`;
+    };
     const documents = db.prepare(`
       SELECT d.id, d.type, d.numero, d.etat, d.cree_le FROM documents d
       LEFT JOIN mouvements m ON m.id = d.mouvement_id LEFT JOIN commandes c ON c.id = d.commande_id
@@ -134,7 +140,7 @@ export function routesClients(app, { db, horloge }) {
 
       <h2>Commandes et voitures</h2>
       ${commandes.map(cmd => html`<section class="carte">
-        <p><strong>Commande n° ${cmd.id}</strong> — ${cmd.mode === 'unique' ? 'un seul solde à l’arrivée' : 'solde avant l’arrivée, puis douane'}
+        <p><strong>Commande n° ${cmd.id}</strong> — ${modeCommande(cmd.mode)}
           ${cmd.contrat_papier ? html` <span class="etat">contrat papier signé</span>` : ''}</p>
         <div class="defile"><table>
           <thead><tr><th>Voiture</th><th>Statut</th><th>Conteneur</th><th class="montant">Hors douane</th><th class="montant">Douane</th><th class="montant">Prix client</th></tr></thead>
@@ -168,7 +174,7 @@ export function routesClients(app, { db, horloge }) {
       <div class="defile"><table>
         <thead><tr><th>Échéance</th><th>Conteneur</th><th>À payer le</th><th class="montant">Montant</th><th class="montant">Payé</th><th class="montant">Reste</th><th>État</th></tr></thead>
         <tbody>${compte.lignes.map(l => html`<tr>
-          <td>${LIGNES[l.type]}</td>
+          <td>${libelleLigne(l)}</td>
           <td>${l.conteneurId ? numeroConteneur(l.conteneurId) : '—'}</td>
           <td>${dateFr(l.exigibleLe) || '—'}</td>
           <td class="montant">${fcfa(l.montant)}</td><td class="montant">${fcfa(l.paye)}</td><td class="montant">${fcfa(l.reste)}</td>
@@ -180,7 +186,7 @@ export function routesClients(app, { db, horloge }) {
       ${sectionsArgent(db, compte, req.utilisateur, horloge())}
 
       ${relances.length ? html`<h2>Messages envoyés</h2>
-      <ul>${relances.map(r => html`<li>${dateFr(r.envoye_le)} — ${NOMS_RELANCES[r.type] ?? r.type}${r.numero ? ` — conteneur ${r.numero}` : ''} <span class="discret">(${r.par})</span>
+      <ul>${relances.map(r => html`<li>${dateFr(r.envoye_le)} — ${NOMS_RELANCES[r.type === 'solde' && r.ligne === 'achat' ? 'achat' : r.type] ?? r.type}${r.numero ? ` — conteneur ${r.numero}` : ''} <span class="discret">(${r.par})</span>
         ${req.utilisateur.role === 'admin' ? html`<form method="post" action="/relances/${r.id}/supprimer" class="actions"
           data-confirmer="Retirer ce message de la liste ? À faire seulement s’il a été marqué envoyé par erreur."><button class="bouton danger petit">Marqué par erreur</button></form>` : ''}</li>`)}</ul>` : ''}
 

@@ -65,6 +65,25 @@ test('une voiture au forfait a tout son prix dans le solde, sans changer le mode
   await s.fermer();
 });
 
+test('fiche : une ligne de prix d’achat par voiture, les modes de commande et la relance du prix d’achat', async () => {
+  const s = await demarrer({ donnees: true });
+  const brigitte = idClient(s, 'Brigitte');
+  s.db.prepare("INSERT INTO relances (type, client_id, conteneur_id, ligne, envoye_le, par) VALUES ('solde', ?, NULL, 'achat', '2026-11-12', 'eric')").run(brigitte);
+  let t = await (await s.get('/clients/' + brigitte, s.collab)).text();
+  assert.match(t, /<td>Prix d’achat — Kia Sportage full option<\/td>/);
+  assert.match(t, /Commande n° \d+<\/strong> — prix d’achat à la commande, transport avant l’arrivée, puis douane/);
+  assert.match(t, />Prix d’achat à la commande, transport avant l’arrivée, puis douane<\/option>/);
+  assert.match(t, />Prix d’achat à la commande, puis le reste à l’arrivée \(forfait\)<\/option>/);
+  assert.match(t, /12\/11\/2026 — Relance du prix d’achat /);
+  assert.doesNotMatch(t, /Relance du solde avant/);
+  const estelle = idClient(s, 'Estelle');
+  s.db.prepare('UPDATE vehicules SET a_la_commande = 1500000 WHERE client_id = ?').run(estelle); // forfait de 4 000 000
+  t = await (await s.get('/clients/' + estelle, s.collab)).text();
+  assert.match(t, /<td>À la commande — Hyundai i30 ancien modèle<\/td>/);
+  assert.match(t, /Commande n° \d+<\/strong> — prix d’achat à la commande, puis le reste à l’arrivée \(forfait\)/);
+  await s.fermer();
+});
+
 test('une voiture à moi n’a pas de client et ne compte dans aucun solde', async () => {
   const s = await demarrer();
   assert.equal((await s.post('/vehicules', { type: 'perso', marque: 'Hyundai', modele: 'Grand Starex', annee: '2017' }, s.collab)).status, 302);

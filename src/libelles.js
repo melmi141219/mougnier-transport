@@ -13,7 +13,8 @@ export const ETATS = {
   payee: ['Payé', 'ok'], sans_date: ['Date d’arrivée inconnue', ''], a_venir: ['À venir', ''],
   a_relancer: ['À relancer', 'attention'], exigible: ['À payer', 'attention'], en_retard: ['En retard', 'retard'],
 };
-export const LIGNES = { solde: 'Solde avant l’arrivée', douane: 'Douane', penalite: 'Pénalité' };
+// achat : une ligne par voiture, « À la commande » quand la voiture est au forfait
+export const LIGNES = { achat: 'Prix d’achat', achat_forfait: 'À la commande', solde: 'Solde avant l’arrivée', douane: 'Douane', penalite: 'Pénalité' };
 
 export const MODES_PAIEMENT = [
   ['especes', 'Espèces'], ['compte', 'Compte d’Eric'], ['mobile_money', 'Mobile money'], ['cheque', 'Chèque'],
