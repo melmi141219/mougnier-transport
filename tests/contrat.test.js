@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { demarrer } from './aide.js';
 import { compteClient } from '../src/compte.js';
 
@@ -149,5 +150,22 @@ test('une voiture à moi se récupère sans procès-verbal', async () => {
   assert.equal((await s.post(`/vehicules/${pride}/remise`, { date: '2026-12-20' }, s.collab)).status, 302);
   assert.equal(s.db.prepare('SELECT statut FROM vehicules WHERE id = ?').get(pride).statut, 'remise');
   assert.equal(s.db.prepare('SELECT COUNT(*) n FROM documents').get().n, 0);
+  await s.fermer();
+});
+
+// Référence produite par le code d’avant la version 2 du contrat (tests/references) : un contrat signé ne change pas de texte.
+test('un ancien contrat (données sans version) s’affiche au caractère près comme avant', async () => {
+  const s = await demarrer();
+  s.db.prepare("UPDATE reglages SET valeur = '0' WHERE cle = 'cachet_actif'").run(); // la signature scannée n’est pas dans le dépôt
+  const reference = nom => fs.readFileSync(new URL(`./references/${nom}`, import.meta.url), 'utf8');
+  for (const [nom, { etat, donnees }] of Object.entries(JSON.parse(reference('contrats-v1.json')))) {
+    const id = Number(s.db.prepare("INSERT INTO documents (type, numero, etat, donnees, cree_le, par) VALUES ('contrat', ?, ?, ?, ?, 'collab')")
+      .run(donnees.numero, etat, JSON.stringify(donnees), donnees.date).lastInsertRowid);
+    const r = await s.get(`/documents/${id}`, s.collab);
+    assert.equal(r.status, 200, nom);
+    assert.equal(await r.text(), reference(`contrat-v1-${nom}.html`), nom);
+  }
+  s.db.prepare("UPDATE reglages SET valeur = '1' WHERE cle = 'cachet_actif'").run();
+  assert.match(await (await s.get('/documents/1', s.collab)).text(), /class="cachet"/);
   await s.fermer();
 });

@@ -1,0 +1,231 @@
+{
+  "carole": {
+    "etat": "signe",
+    "donnees": {
+      "numero": "MT-C-2026-001",
+      "date": "2026-11-20",
+      "remplace": null,
+      "entreprise": {
+        "tel": "077229998",
+        "adresse": "BP 12 613, Mindoubé, Libreville",
+        "rccm": "GA-LBV-01-2022-A10-00891",
+        "nif": "20220200154 F"
+      },
+      "client": {
+        "id": 4,
+        "nom": "Carole Mba",
+        "telephone": null,
+        "date_naissance": null,
+        "lieu_naissance": null,
+        "nationalite": null,
+        "piece_identite": null,
+        "piece_valable_jusqu": null,
+        "adresse": null
+      },
+      "mode": "deux",
+      "delaiJours": 10,
+      "vehicules": [
+        {
+          "libelle": "Hyundai Maxcruz 2017",
+          "marque": "Hyundai",
+          "modele": "Maxcruz",
+          "version": null,
+          "annee": 2017,
+          "couleur": null,
+          "energie_boite": null,
+          "chassis": "ESSAI000000000001",
+          "kilometrage": null,
+          "conteneur": "TSTU0000003",
+          "bl": "BLESSAI00003",
+          "forfait": false,
+          "achat": 3900000,
+          "transport": 1600000,
+          "douane": 3025000,
+          "fraisService": 495000,
+          "total": 9020000
+        },
+        {
+          "libelle": "Hyundai i30 GDI simple",
+          "marque": "Hyundai",
+          "modele": "i30 GDI",
+          "version": "simple",
+          "annee": null,
+          "couleur": null,
+          "energie_boite": null,
+          "chassis": null,
+          "kilometrage": null,
+          "conteneur": null,
+          "bl": null,
+          "forfait": false,
+          "achat": 2500000,
+          "transport": 800000,
+          "douane": 1815000,
+          "fraisService": 297000,
+          "total": 5412000
+        },
+        {
+          "libelle": "Hyundai i30 GDI simple",
+          "marque": "Hyundai",
+          "modele": "i30 GDI",
+          "version": "simple",
+          "annee": null,
+          "couleur": null,
+          "energie_boite": null,
+          "chassis": null,
+          "kilometrage": null,
+          "conteneur": null,
+          "bl": null,
+          "forfait": false,
+          "achat": 2500000,
+          "transport": 800000,
+          "douane": 1815000,
+          "fraisService": 297000,
+          "total": 5412000
+        }
+      ],
+      "total": 19844000,
+      "acompte": 6500000,
+      "echeancier": [
+        {
+          "libelle": "Acompte",
+          "montant": 6500000,
+          "moment": "Déjà versé à la signature du présent acte"
+        },
+        {
+          "libelle": "Solde",
+          "montant": 6689000,
+          "moment": "À l'arrivée du véhicule à Libreville"
+        },
+        {
+          "libelle": "Douane",
+          "montant": 6655000,
+          "moment": "Dès la fin des démarches du transitaire, avant la remise du véhicule"
+        }
+      ]
+    }
+  },
+  "fabrice": {
+    "etat": "emis",
+    "donnees": {
+      "numero": "MT-C-2026-003",
+      "date": "2026-11-21",
+      "remplace": "MT-C-2026-002",
+      "entreprise": {
+        "tel": "077229998",
+        "adresse": "BP 12 613, Mindoubé, Libreville",
+        "rccm": "GA-LBV-01-2022-A10-00891",
+        "nif": "20220200154 F"
+      },
+      "client": {
+        "id": 8,
+        "nom": "Fabrice",
+        "telephone": null,
+        "date_naissance": null,
+        "lieu_naissance": null,
+        "nationalite": null,
+        "piece_identite": null,
+        "piece_valable_jusqu": null,
+        "adresse": null
+      },
+      "mode": "unique",
+      "delaiJours": 10,
+      "vehicules": [
+        {
+          "libelle": "Kia K5 2017",
+          "marque": "Kia",
+          "modele": "K5",
+          "version": null,
+          "annee": 2017,
+          "couleur": null,
+          "energie_boite": null,
+          "chassis": "ESSAI000000000003",
+          "kilometrage": null,
+          "conteneur": "TSTU0000003",
+          "bl": "BLESSAI00003",
+          "forfait": true,
+          "achat": null,
+          "transport": null,
+          "douane": 0,
+          "fraisService": null,
+          "total": 5500000
+        }
+      ],
+      "total": 5500000,
+      "acompte": 2000000,
+      "echeancier": [
+        {
+          "libelle": "Acompte",
+          "montant": 2000000,
+          "moment": "Déjà versé à la signature du présent acte"
+        },
+        {
+          "libelle": "Solde",
+          "montant": 3500000,
+          "moment": "À l'arrivée du véhicule à Libreville, avant sa remise"
+        }
+      ]
+    }
+  },
+  "brigitte": {
+    "etat": "remplace",
+    "donnees": {
+      "numero": "MT-C-2026-004",
+      "date": "2026-11-22",
+      "remplace": null,
+      "entreprise": {
+        "tel": "077229998",
+        "adresse": "BP 12 613, Mindoubé, Libreville",
+        "rccm": "GA-LBV-01-2022-A10-00891",
+        "nif": "20220200154 F"
+      },
+      "client": {
+        "id": 3,
+        "nom": "Brigitte",
+        "telephone": null,
+        "date_naissance": null,
+        "lieu_naissance": null,
+        "nationalite": null,
+        "piece_identite": null,
+        "piece_valable_jusqu": null,
+        "adresse": null
+      },
+      "mode": "deux",
+      "delaiJours": 10,
+      "vehicules": [
+        {
+          "libelle": "Kia Sportage full option",
+          "marque": "Kia",
+          "modele": "Sportage",
+          "version": "full option",
+          "annee": null,
+          "couleur": null,
+          "energie_boite": null,
+          "chassis": null,
+          "kilometrage": null,
+          "conteneur": null,
+          "bl": null,
+          "forfait": false,
+          "achat": 3300000,
+          "transport": 1600000,
+          "douane": 2695000,
+          "fraisService": 441000,
+          "total": 8036000
+        }
+      ],
+      "total": 8036000,
+      "acompte": 0,
+      "echeancier": [
+        {
+          "libelle": "Solde",
+          "montant": 5341000,
+          "moment": "À l'arrivée du véhicule à Libreville"
+        },
+        {
+          "libelle": "Douane",
+          "montant": 2695000,
+          "moment": "Dès la fin des démarches du transitaire, avant la remise du véhicule"
+        }
+      ]
+    }
+  }
+}
