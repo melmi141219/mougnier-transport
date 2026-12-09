@@ -98,9 +98,12 @@ export function resteJusqua(lignes, conteneurId) {
   return somme(lignes.slice(0, fin + 1).filter(l => l.type !== 'penalite'), l => l.reste);
 }
 
-// Prix d'achat encore dus placés avant cette ligne, tous conteneurs : l'argent versé va d'abord à eux.
+// Prix d'achat encore dus à payer pour régler cette ligne : ceux placés avant elle, tous conteneurs (l'argent versé
+// va d'abord à eux), et ceux des voitures de son conteneur même placés après (voiture vendue après l'arrivée).
 export function resteAchatAvant(lignes, ligne) {
-  const avant = lignes.slice(0, lignes.indexOf(ligne)).filter(l => l.type === 'achat' && l.reste > 0);
+  const i = lignes.indexOf(ligne);
+  const avant = lignes.filter((l, j) => l.type === 'achat' && l.reste > 0
+    && (j < i || (l.conteneurId !== null && l.conteneurId === ligne.conteneurId)));
   return { montant: somme(avant, l => l.reste), vehiculeIds: avant.flatMap(l => l.vehiculeIds) };
 }
 

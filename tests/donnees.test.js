@@ -79,10 +79,12 @@ test('mise à jour du 11/11 : conteneur 2, dates MSC, voitures de Gaston, relanc
   const relances = jour => actionsDuJour(db, jour).filter(a => a.type === 'relance_solde').map(a => [a.clientId, a.montant]).sort((x, y) => x[0] - y[0]);
   const tri = liste => liste.sort((x, y) => x[0] - y[0]);
   assert.deepEqual(relances('2026-12-25'), []);
-  // Les versements paient d'abord les prix d'achat : les soldes d'Alice, Carole et Delphine ne sont plus couverts.
-  assert.deepEqual(relances('2026-12-26'), tri([[id('Gaston'), 3150000], [id('Estelle'), 2000000], [id('Alice'), 1034000], [id('Carole Mba'), 1097000]]));
-  assert.deepEqual(relances('2026-12-30'), tri([[id('Gaston'), 3150000], [id('Estelle'), 2000000], [id('Alice'), 1034000],
-    [id('Carole Mba'), 1097000], [id('Carole Mba'), 2095000], [id('Delphine'), 1124000], [id('Fabrice'), 3500000]]));
+  // Les versements paient d'abord les prix d'achat : la relance demande le solde du conteneur et le prix d'achat encore dû
+  // des autres voitures. Alice : 1 034 000 + 710 000 (Santa Fe). Carole : 1 097 000 (ct 2) ou 2 095 000 (KOREA), + 2 400 000
+  // (2e i30). Delphine : 1 124 000 + 600 000 (2e Tivoli).
+  assert.deepEqual(relances('2026-12-26'), tri([[id('Gaston'), 3150000], [id('Estelle'), 2000000], [id('Alice'), 1744000], [id('Carole Mba'), 3497000]]));
+  assert.deepEqual(relances('2026-12-30'), tri([[id('Gaston'), 3150000], [id('Estelle'), 2000000], [id('Alice'), 1744000],
+    [id('Carole Mba'), 3497000], [id('Carole Mba'), 4495000], [id('Delphine'), 1724000], [id('Fabrice'), 3500000]]));
   assert.equal(actionsDuJour(db, '2026-11-11').filter(a => a.type === 'annonce_depart').length, 3);
 });
 

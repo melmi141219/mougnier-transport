@@ -122,6 +122,14 @@ test('commande postérieure à l’arrivée : le conteneur déjà payé reste pa
   assert.equal(l.find(x => x.type === 'achat' && x.vehiculeIds[0] === 2).reste, 4000000);
 });
 
+test('resteAchatAvant : le prix d’achat d’une voiture vendue après l’arrivée de son conteneur se paie avec ce solde', () => {
+  const l = echeances({ recu: 1034000, penalites: [], aujourdhui: '2026-12-20', vehicules: [
+    V(1, P(1800000, 800000), 'deux', C(7, { eta: '2026-12-01', date_arrivee: '2026-12-01' }), '2026-12-01', null, '2026-12-15')] });
+  const s7 = l.find(x => x.type === 'solde');
+  assert.deepEqual([s7.reste, s7.achatReste, s7.etat], [0, 1800000, 'en_retard']); // l'achat est placé après le solde
+  assert.deepEqual(resteAchatAvant(l, s7), { montant: 1800000, vehiculeIds: [1] }); // sinon la relance de retard dirait « 0 F »
+});
+
 test('forfait entièrement à la commande : le solde à 0 passe en retard avec le prix d’achat', () => {
   const l = echeances({ recu: 0, penalites: [], aujourdhui: '2026-12-25', vehicules: [
     V(1, prixVehicule({ forfait: 4000000, a_la_commande: 4000000 }), 'unique', C(7, { eta: '2026-12-10', date_arrivee: '2026-12-10' }), '2026-12-10')] });

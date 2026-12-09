@@ -2,7 +2,7 @@ import { html, champ, choix } from '../html.js';
 import { transaction } from '../db.js';
 import { compteClient } from '../compte.js';
 import { emettrePV } from '../documents.js';
-import { prixVehicule } from '../calc.js';
+import { prixVehicule, resteJusqua } from '../calc.js';
 import { fcfa, dateFr } from '../format.js';
 import { exigerAdmin } from '../auth.js';
 import { Refus, texte, entier, entierFacultatif, montantFacultatif, montantSigne, dateObligatoire, parmi } from '../saisie.js';
@@ -223,10 +223,11 @@ export function routesVehicules(app, { db, horloge }) {
     const date = dateObligatoire(req.body.date, 'Date de remise');
     if (v.type === 'vente') {
       if (v.statut !== 'dedouanee') throw new Refus(409, 'Cette voiture n’est pas encore dédouanée : elle ne peut pas être remise.');
-      const du = compteClient(db, v.client_id, horloge()).lignes
-        .filter(l => l.reste > 0 && (l.type === 'penalite' || l.conteneurId === v.conteneur_id))
-        .reduce((s, l) => s + l.reste, 0);
-      if (du > 0) throw new Refus(409, `Il reste ${fcfa(du)} à payer pour cette voiture : elle ne peut pas encore être remise.`);
+      // L'argent paie les lignes par date : tout ce qui passe avant la dernière ligne de son conteneur (dont le prix
+      // d'achat des autres voitures commandées avant), et les pénalités.
+      const { lignes } = compteClient(db, v.client_id, horloge());
+      const du = resteJusqua(lignes, v.conteneur_id) + lignes.filter(l => l.type === 'penalite').reduce((s, l) => s + l.reste, 0);
+      if (du > 0) throw new Refus(409, `Il reste ${fcfa(du)} à payer avant de remettre cette voiture, prix d’achat des autres voitures du client compris : elle ne peut pas encore être remise.`);
     }
     const pv = transaction(db, () => {
       db.prepare("UPDATE vehicules SET statut = 'remise' WHERE id = ?").run(v.id);

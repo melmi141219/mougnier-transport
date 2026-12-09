@@ -8,6 +8,7 @@ import { derniereSauvegarde } from '../../scripts/sauvegarde.js';
 const SECTIONS = [
   ['retard', 'Paiements en retard'],
   ['relance_solde', 'Soldes à relancer avant l’arrivée'],
+  ['relance_achat', 'Prix d’achat à encaisser'],
   ['prevenir_arrivee', 'Clients à prévenir de l’arrivée'],
   ['douane', 'Douane à encaisser'],
   ['penalites', 'Pénalités et malus à encaisser'],
@@ -17,8 +18,8 @@ const SECTIONS = [
   ['documents_manquants', 'Documents de transport manquants'],
   ['a_remettre', 'Voitures prêtes à être remises'],
 ];
-// type d'action → type de relance enregistré une fois le message envoyé
-const RELANCE = { retard: 'retard', relance_solde: 'solde', prevenir_arrivee: 'arrivee', douane: 'douane', annonce_depart: 'groupe_depart', annonce_arrivee: 'groupe_arrivee' };
+// type d'action → type de relance enregistré une fois le message envoyé (le prix d'achat : solde, ligne achat, sans conteneur)
+const RELANCE = { retard: 'retard', relance_solde: 'solde', relance_achat: 'solde', prevenir_arrivee: 'arrivee', douane: 'douane', annonce_depart: 'groupe_depart', annonce_arrivee: 'groupe_arrivee' };
 const TYPES_RELANCE = Object.values(RELANCE);
 
 export function routesAujourdhui(app, { db, horloge, dossierSauvegardes }) {
@@ -77,20 +78,23 @@ export function routesAujourdhui(app, { db, horloge, dossierSauvegardes }) {
         const groupe = actions.filter(a => a.type === type);
         return groupe.length ? html`<h2>${titre} (${groupe.length})</h2>${groupe.map(carte)}` : '';
       })
-      : html`<p class="note">Rien à faire aujourd’hui. Les relances apparaîtront ici 10 jours avant l’arrivée d’un conteneur,
-        dès que sa date d’arrivée prévue est saisie.</p>`}`, { actif: '/' });
+      : html`<p class="note">Rien à faire aujourd’hui. Les relances apparaîtront ici : le prix d’achat 3 jours après la commande,
+        le solde 10 jours avant l’arrivée d’un conteneur, dès que sa date d’arrivée prévue est saisie.</p>`}`, { actif: '/' });
   });
 
   app.post('/relances', (req, res) => {
     const type = parmi(req.body.type, TYPES_RELANCE, 'Type de message');
+    const ligne = ['solde', 'douane', 'achat'].includes(req.body.ligne) ? req.body.ligne : null;
     const conteneurId = entier(req.body.conteneur_id);
-    if (!conteneurId || !db.prepare('SELECT 1 FROM conteneurs WHERE id = ?').get(conteneurId)) throw new Refus(400, 'Conteneur inconnu.');
+    // la relance du prix d'achat porte sur toutes les voitures du client : elle seule se passe de conteneur
+    const sansConteneur = type === 'solde' && ligne === 'achat';
+    if (conteneurId === null ? !sansConteneur : !db.prepare('SELECT 1 FROM conteneurs WHERE id = ?').get(conteneurId))
+      throw new Refus(400, 'Conteneur inconnu.');
     let clientId = null;
     if (!type.startsWith('groupe_')) {
       clientId = entier(req.body.client_id);
       if (!clientId || !db.prepare('SELECT 1 FROM clients WHERE id = ?').get(clientId)) throw new Refus(400, 'Client inconnu.');
     }
-    const ligne = ['solde', 'douane'].includes(req.body.ligne) ? req.body.ligne : null;
     db.prepare('INSERT INTO relances (type, client_id, conteneur_id, ligne, envoye_le, par) VALUES (?, ?, ?, ?, ?, ?)')
       .run(type, clientId, conteneurId, ligne, horloge(), req.utilisateur.identifiant);
     res.redirect(302, '/');

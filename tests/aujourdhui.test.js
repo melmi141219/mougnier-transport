@@ -2,10 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { demarrer } from './aide.js';
 import { actionsDuJour as toutesLesActions } from '../src/aujourdhui.js';
+import { malus } from '../src/calc.js';
 
-// Ces tests portent sur les relances des clients et les annonces ; l'alerte « documents de transport manquants »
-// a ses propres tests (tests/partenaires-soldes.test.js).
-const actionsDuJour = (db, jour) => toutesLesActions(db, jour).filter(a => a.type !== 'documents_manquants');
+// Ces tests portent sur les relances de solde, de douane et de retard, et sur les annonces. L'alerte « documents de
+// transport manquants » a ses propres tests (tests/partenaires-soldes.test.js), la relance du prix d'achat les siens, plus bas.
+const actionsDuJour = (db, jour) => toutesLesActions(db, jour).filter(a => !['documents_manquants', 'relance_achat'].includes(a.type));
 
 const prep = async () => {
   const s = await demarrer({ donnees: true });
@@ -28,10 +29,15 @@ test('10 jours avant : Carole, Delphine et Fabrice sont à relancer', async () =
   conteneur({ eta: '2026-12-10' });
   assert.deepEqual(actionsDuJour(s.db, '2026-11-29'), []);
   const a = actionsDuJour(s.db, '2026-12-01');
-  // Leurs versements ont d'abord payé le prix d'achat de toutes leurs voitures : le solde du conteneur reste dû.
-  // Carole : 5 995 000 − 3 900 000 d'achat = 2 095 000. Delphine : 3 924 000 − 2 800 000 = 1 124 000.
-  assert.deepEqual(resume(a), [['relance_solde', id('Carole Mba'), 2095000], ['relance_solde', id('Delphine'), 1124000],
+  // Leurs versements ont d'abord payé le prix d'achat de leurs voitures : le message demande le solde du conteneur
+  // et le prix d'achat encore dû de l'autre voiture, que l'argent paie en premier.
+  // Carole : 5 995 000 − 3 900 000 = 2 095 000, + 2 400 000 de la 2e i30. Delphine : 3 924 000 − 2 800 000 = 1 124 000,
+  // + 600 000 de l'autre Tivoli (5 000 000 = 2 800 000 + 2 200 000).
+  assert.deepEqual(resume(a), [['relance_solde', id('Carole Mba'), 4495000], ['relance_solde', id('Delphine'), 1724000],
     ['relance_solde', id('Fabrice'), 3500000]]);
+  assert.match(a.find(x => x.clientId === id('Delphine')).message,
+    /Merci de régler 1 724 000 F avant cette date, dont 600 000 F de prix d’achat \(SsangYong Tivoli\) à régler dès maintenant\. À prévoir ensuite : 1 980 000 F pour la douane/);
+  assert.match(a.find(x => x.clientId === id('Carole Mba')).message, /4 495 000 F avant cette date, dont 2 400 000 F de prix d’achat \(Hyundai i30 GDI simple\)/);
   const fabrice = a.find(x => x.clientId === id('Fabrice'));
   assert.match(fabrice.message, /3 500 000 F/);
   assert.match(fabrice.message, /10\/12\/2026/);
@@ -47,8 +53,9 @@ test('la relance de solde annonce aussi la douane à prévoir', async () => {
   conteneur({ eta: '2026-12-10' });
   s.db.prepare("UPDATE mouvements SET annule = 1 WHERE client_id = ?").run(id('Delphine')); // elle n'a plus rien versé
   const a = actionsDuJour(s.db, '2026-12-01').find(x => x.clientId === id('Delphine'));
-  assert.deepEqual([a.type, a.montant], ['relance_solde', 1124000]); // 3 924 000 − 2 800 000 de prix d'achat, dû à part
-  assert.match(a.message, /1 124 000 F/);
+  // solde 3 924 000 − 2 800 000 = 1 124 000, et les deux prix d'achat de 2 800 000, que l'argent paie d'abord
+  assert.deepEqual([a.type, a.montant], ['relance_solde', 6724000]);
+  assert.match(a.message, /6 724 000 F avant cette date, dont 5 600 000 F de prix d’achat \(SsangYong Tivoli 2017, SsangYong Tivoli\) à régler dès maintenant/);
   assert.match(a.message, /1 980 000 F pour la douane/);
   assert.doesNotMatch(a.message, /comprend la douane/); // paiement en deux fois : la douane vient après
   await s.fermer();
@@ -72,6 +79,9 @@ test('une relance mal formée est refusée', async () => {
   assert.equal((await s.post('/relances', { type: 'publicite', client_id: id('Fabrice'), conteneur_id: ct }, s.collab)).status, 400);
   assert.equal((await s.post('/relances', { type: 'solde', client_id: 9999, conteneur_id: ct }, s.collab)).status, 400);
   assert.equal((await s.post('/relances', { type: 'solde', client_id: id('Fabrice'), conteneur_id: 9999 }, s.collab)).status, 400);
+  // sans conteneur : seulement la relance du prix d'achat (type solde, ligne achat)
+  for (const champs of [{ type: 'solde' }, { type: 'solde', ligne: 'douane' }, { type: 'retard', ligne: 'achat' }, { type: 'arrivee', ligne: 'achat' }])
+    assert.equal((await s.post('/relances', { client_id: id('Fabrice'), conteneur_id: '', ...champs }, s.collab)).status, 400, champs.type);
   assert.equal(s.db.prepare('SELECT COUNT(*) n FROM relances').get().n, 0);
   await s.fermer();
 });
@@ -107,8 +117,9 @@ test('arrivée : annonce de groupe et un message par client à bord', async () =
   assert.ok(!a.some(x => x.type === 'relance_solde')); // le message d'arrivée porte déjà le montant
   const fabrice = a.find(x => x.type === 'prevenir_arrivee' && x.clientId === id('Fabrice'));
   assert.match(fabrice.message, /3 500 000 F à régler sous 10 jours/);
-  // 6 500 000 ont payé les trois prix d'achat d'abord : il reste le solde du Maxcruz, 5 995 000 − 3 900 000
-  assert.match(a.find(x => x.clientId === id('Carole Mba')).message, /Il reste 2 095 000 F à régler sous 10 jours/);
+  // 6 500 000 ont payé les prix d'achat d'abord : il reste le solde du Maxcruz, 5 995 000 − 3 900 000, et 2 400 000 de la 2e i30
+  assert.match(a.find(x => x.clientId === id('Carole Mba')).message,
+    /Il reste 4 495 000 F à régler sous 10 jours, dont 2 400 000 F de prix d’achat \(Hyundai i30 GDI simple\) à régler dès maintenant\./);
   await s.fermer();
 });
 
@@ -164,5 +175,126 @@ test('la page affiche le lien WhatsApp, le texte à copier et le bouton « envoy
   assert.match(page, /data-copier="Bonjour Fabrice/);
   assert.match(page, /Marquer comme envoyé/);
   assert.match(page, /3 500 000 F/);
+  await s.fermer();
+});
+
+const commande = (s, clientId) => s.db.prepare('SELECT id FROM commandes WHERE client_id = ?').get(clientId).id;
+const verser = (s, clientId, montant, date) => s.db.prepare(`INSERT INTO mouvements (client_id, sens, montant, date, mode, saisi_par, saisi_le)
+  VALUES (?, 'entree', ?, ?, 'especes', 'eric', ?)`).run(clientId, montant, date, date);
+const relancesAchat = (db, jour) => toutesLesActions(db, jour).filter(a => a.type === 'relance_achat');
+
+test('prix d’achat : relance 3 jours après la commande, puis 7 jours après le dernier envoi', async () => {
+  const { s, id } = await prep();
+  // commandes du 10/11, aucun conteneur daté : seuls les prix d'achat sont dus
+  assert.deepEqual(relancesAchat(s.db, '2026-11-12'), []);
+  const a = relancesAchat(s.db, '2026-11-13');
+  // Alice : 4 090 000 = 1 800 000 + 2 290 000 sur 3 000 000. Brigitte : 3 270 000 sur 3 300 000. Carole : 6 500 000 sur 8 900 000.
+  assert.deepEqual(a.map(x => [x.clientId, x.montant]), [[id('Alice'), 710000], [id('Brigitte'), 30000], [id('Carole Mba'), 2400000], [id('Delphine'), 600000]]);
+  const brigitte = a.find(x => x.clientId === id('Brigitte'));
+  assert.deepEqual([brigitte.conteneurId, brigitte.ligne], [null, 'achat']);
+  assert.match(brigitte.message, /^Bonjour Brigitte, ici MOUGNIER TRANSPORT\. Voici le point sur votre véhicule\./); // « Préparer une relance »
+  s.aujourdhui = '2026-11-13';
+  const page = await (await s.get('/', s.collab)).text();
+  assert.match(page, /Prix d’achat à encaisser \(4\)/);
+  assert.match(page, /name="conteneur_id" value="">\s*<input type="hidden" name="ligne" value="achat">/);
+  assert.equal((await s.post('/relances', { type: 'solde', client_id: id('Brigitte'), conteneur_id: '', ligne: 'achat' }, s.collab)).status, 302);
+  assert.deepEqual({ ...s.db.prepare('SELECT type, conteneur_id, ligne, envoye_le FROM relances').get() },
+    { type: 'solde', conteneur_id: null, ligne: 'achat', envoye_le: '2026-11-13' });
+  const deBrigitte = jour => relancesAchat(s.db, jour).filter(x => x.clientId === id('Brigitte')).length;
+  assert.deepEqual([deBrigitte('2026-11-13'), deBrigitte('2026-11-19'), deBrigitte('2026-11-20')], [0, 0, 1]);
+  await s.fermer();
+});
+
+test('prix d’achat : pas de relance le jour où le client reçoit déjà un message', async () => {
+  const { s, id, conteneur } = await prep();
+  conteneur({ eta: '2026-12-10' });
+  const a = toutesLesActions(s.db, '2026-12-01').filter(x => [id('Alice'), id('Carole Mba')].includes(x.clientId));
+  // la relance de solde de Carole demande déjà son prix d'achat ; Alice n'a pas d'autre message
+  assert.deepEqual(a.map(x => [x.type, x.clientId]), [['relance_solde', id('Carole Mba')], ['relance_achat', id('Alice')]]);
+  await s.fermer();
+});
+
+test('forfait payable en entier à la commande, rien versé : relance, arrivée et retard demandent ce montant', async () => {
+  const { s, ct, id, conteneur } = await prep();
+  const fabrice = id('Fabrice');
+  s.db.prepare("UPDATE vehicules SET a_la_commande = forfait, statut = 'dedouanee' WHERE modele = 'K5'").run();
+  s.db.prepare('UPDATE mouvements SET annule = 1 WHERE client_id = ?').run(fabrice);
+  await s.post(`/commandes/${commande(s, fabrice)}/contrat`, {}, s.collab);
+  conteneur({ eta: '2026-12-10' });
+  const de = jour => actionsDuJour(s.db, jour).filter(x => x.clientId === fabrice);
+  assert.deepEqual(de('2026-12-01').map(x => [x.type, x.montant]), [['relance_solde', 5500000]]); // le solde est à 0
+  assert.match(de('2026-12-01')[0].message, /Merci de régler 5 500 000 F avant cette date, dont 5 500 000 F dus à la commande \(Kia K5 2017\) à régler dès maintenant\./);
+  conteneur({ date_arrivee: '2026-12-10' });
+  const arrivee = de('2026-12-10').find(x => x.type === 'prevenir_arrivee');
+  assert.equal(arrivee.montant, 5500000);
+  assert.match(arrivee.message, /Il reste 5 500 000 F à régler sous 10 jours, dont 5 500 000 F dus à la commande \(Kia K5 2017\)/); // pas « solde réglé »
+  s.aujourdhui = '2026-12-10';
+  await s.post('/relances', { type: 'arrivee', client_id: fabrice, conteneur_id: ct }, s.collab);
+  const retard = de('2026-12-25').filter(x => x.type === 'retard');
+  assert.deepEqual(retard.map(x => [x.montant, x.malus]), [[5500000, malus(5500000, 5)]]); // 137 500
+  assert.match(retard[0].message, /5 500 000 F restent à régler depuis le 20\/12\/2026/);
+  assert.ok(!de('2026-12-25').some(x => x.type === 'a_remettre'));
+  await s.fermer();
+});
+
+test('retard : le montant demandé comprend le prix d’achat de l’autre voiture, que l’argent paie d’abord', async () => {
+  const { s, ct, id, conteneur } = await prep();
+  const alice = id('Alice');
+  s.db.prepare("UPDATE vehicules SET conteneur_id = ? WHERE client_id = ? AND modele = 'Avante'").run(ct, alice);
+  await s.post(`/commandes/${commande(s, alice)}/contrat`, {}, s.collab);
+  conteneur({ eta: '2026-12-10', date_arrivee: '2026-12-10' });
+  s.aujourdhui = '2026-12-10';
+  await s.post('/relances', { type: 'arrivee', client_id: alice, conteneur_id: ct }, s.collab);
+  const retard = () => actionsDuJour(s.db, '2026-12-25').find(x => x.clientId === alice && x.type === 'retard');
+  // 4 090 000 versés = prix d'achat de l'Avante 1 800 000 + 2 290 000 sur celui de la Santa Fe (reste 710 000).
+  // Transport de l'Avante : 2 834 000 − 1 800 000 = 1 034 000, seul en retard : le malus ne porte que sur lui.
+  assert.deepEqual([retard().montant, retard().malus], [1744000, malus(1034000, 5)]);
+  assert.match(retard().message, /1 744 000 F restent à régler depuis le 20\/12\/2026, dont 710 000 F de prix d’achat \(Hyundai Santa Fe\) à régler dès maintenant\./);
+  verser(s, alice, 1744000, '2026-12-25');
+  assert.equal(retard(), undefined); // ce montant suffit : le transport de l'Avante est réglé
+  await s.fermer();
+});
+
+test('remise : la voiture arrivée attend aussi le prix d’achat de l’autre voiture', async () => {
+  const { s, id, conteneur } = await prep();
+  const delphine = id('Delphine');
+  conteneur({ eta: '2026-12-10', date_arrivee: '2026-12-10', date_facture: '2026-12-18' });
+  const tivoli = s.db.prepare('SELECT id FROM vehicules WHERE client_id = ? AND conteneur_id IS NOT NULL').get(delphine).id;
+  s.db.prepare("UPDATE vehicules SET statut = 'dedouanee' WHERE id = ?").run(tivoli);
+  s.aujourdhui = '2026-12-19';
+  const remise = () => s.post(`/vehicules/${tivoli}/remise`, { date: '2026-12-19' }, s.collab);
+  const aRemettre = () => actionsDuJour(s.db, '2026-12-19').some(x => x.type === 'a_remettre' && x.clientId === delphine);
+  // 600 000 de prix d'achat de l'autre Tivoli + solde 1 124 000 + douane 1 980 000 :
+  // la relance d'avant l'arrivée (1 724 000) plus la douane
+  let r = await remise();
+  assert.equal(r.status, 409);
+  assert.match(await r.text(), /Il reste 3 704 000 F à payer/);
+  verser(s, delphine, 1124000 + 1980000, '2026-12-19'); // le solde et la douane de ce conteneur : l'argent paie d'abord l'autre prix d'achat
+  r = await remise();
+  assert.match(await r.text(), /Il reste 600 000 F à payer/);
+  assert.equal(aRemettre(), false);
+  verser(s, delphine, 600000, '2026-12-19');
+  assert.equal(aRemettre(), true);
+  assert.equal((await remise()).status, 302);
+  await s.fermer();
+});
+
+test('à remettre : le prix d’achat d’une voiture commandée avant l’arrivée bloque la remise, même le conteneur payé', async () => {
+  const { s, id, conteneur } = await prep();
+  const fabrice = id('Fabrice');
+  // K5 au forfait, payable en entier à la commande et payé (2 000 000 + 3 500 000) : son solde est à 0
+  s.db.prepare("UPDATE vehicules SET a_la_commande = forfait, statut = 'dedouanee' WHERE modele = 'K5'").run();
+  verser(s, fabrice, 3500000, '2026-11-15');
+  // une 2e commande le 20/11, avant l'arrivée : son prix d'achat passe avant le solde du conteneur
+  const cmd = Number(s.db.prepare("INSERT INTO commandes (client_id, mode, cree_le) VALUES (?, 'unique', '2026-11-20')").run(fabrice).lastInsertRowid);
+  s.db.prepare(`INSERT INTO vehicules (type, client_id, commande_id, marque, modele, forfait, a_la_commande)
+    VALUES ('vente', ?, ?, 'Kia', 'Morning', 2000000, 2000000)`).run(fabrice, cmd);
+  conteneur({ eta: '2026-12-10', date_arrivee: '2026-12-10' });
+  assert.ok(!actionsDuJour(s.db, '2026-12-19').some(x => x.type === 'a_remettre'));
+  s.aujourdhui = '2026-12-19';
+  const k5 = s.db.prepare("SELECT id FROM vehicules WHERE modele = 'K5'").get().id;
+  const r = await s.post(`/vehicules/${k5}/remise`, { date: '2026-12-19' }, s.collab);
+  assert.equal(r.status, 409);
+  assert.match(await r.text(), /Il reste 2 000 000 F à payer/);
   await s.fermer();
 });

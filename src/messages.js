@@ -6,19 +6,29 @@ import { libelleVoiture } from './libelles.js';
 const leurs = vehicules => vehicules.length > 1 ? `vos véhicules (${vehicules.join(', ')})` : `votre véhicule (${vehicules[0]})`;
 const majuscule = texte => texte[0].toUpperCase() + texte.slice(1);
 
+// achats : les prix d'achat encore dus compris dans le montant, [{ voiture, forfait, reste }] ; l'argent versé va d'abord à eux.
+// Pour un forfait, c'est le montant dû à la commande.
+const dontAchats = achats => {
+  const part = (liste, quoi) => liste.length
+    ? `${fcfa(liste.reduce((s, a) => s + a.reste, 0))} ${quoi} (${liste.map(a => a.voiture).join(', ')})` : '';
+  const parts = [part(achats.filter(a => !a.forfait), 'de prix d’achat'), part(achats.filter(a => a.forfait), 'dus à la commande')].filter(Boolean);
+  return parts.length ? `, dont ${parts.join(' et ')} à régler dès maintenant` : '';
+};
+
 // douaneComprise : le client paie tout en une fois (forfait ou prix unique), le solde contient déjà la douane.
-export function msgSolde({ nom, vehicules, navire, eta, montant, douaneAPrevoir, douaneComprise = false }) {
+export function msgSolde({ nom, vehicules, navire, eta, montant, achats = [], douaneAPrevoir, douaneComprise = false }) {
   return `Bonjour ${nom}, ici MOUGNIER TRANSPORT. ${majuscule(leurs(vehicules))} ${vehicules.length > 1 ? 'arrivent' : 'arrive'} à Libreville vers le ${dateFr(eta)}`
-    + `${navire ? `, à bord du navire ${navire}` : ''}. Merci de régler le solde de ${fcfa(montant)} avant cette date.`
+    + `${navire ? `, à bord du navire ${navire}` : ''}. `
+    + (achats.length ? `Merci de régler ${fcfa(montant)} avant cette date${dontAchats(achats)}.` : `Merci de régler le solde de ${fcfa(montant)} avant cette date.`)
     + (douaneAPrevoir > 0
       ? ` À prévoir ensuite : ${fcfa(douaneAPrevoir)} pour la douane, à nous apporter dès que notre transitaire aura terminé les démarches.`
       : douaneComprise ? " Ce montant comprend la douane : il n'y aura rien d'autre à payer." : '')
     + ' Merci de votre confiance.';
 }
 
-export function msgArrivee({ nom, vehicules, dateArrivee, montant, delaiJours }) {
+export function msgArrivee({ nom, vehicules, dateArrivee, montant, achats = [], delaiJours }) {
   return `Bonjour ${nom}, bonne nouvelle : ${leurs(vehicules)} ${vehicules.length > 1 ? 'sont arrivés' : 'est arrivé'} à Libreville le ${dateFr(dateArrivee)}.`
-    + (montant > 0 ? ` Il reste ${fcfa(montant)} à régler sous ${delaiJours} jours.` : ' Votre solde est réglé.')
+    + (montant > 0 ? ` Il reste ${fcfa(montant)} à régler sous ${delaiJours} jours${dontAchats(achats)}.` : ' Votre solde est réglé.')
     + ' Nous vous prévenons dès que le dédouanement est terminé.';
 }
 
@@ -28,9 +38,9 @@ export function msgDouane({ nom, vehicules, montant, adresse }) {
     + (vehicules.length > 1 ? ' Les véhicules vous sont remis dès réception.' : ' Le véhicule vous est remis dès réception.');
 }
 
-export function msgRetard({ nom, montant, depuis, malus }) {
+export function msgRetard({ nom, montant, depuis, malus, achats = [] }) {
   // Le malus n'est cité que s'il est prévu par le contrat du client (malus > 0).
-  return `Bonjour ${nom}, sauf erreur de notre part, ${fcfa(montant)} restent à régler depuis le ${dateFr(depuis)}.`
+  return `Bonjour ${nom}, sauf erreur de notre part, ${fcfa(montant)} restent à régler depuis le ${dateFr(depuis)}${dontAchats(achats)}.`
     + (malus > 0 ? ` Comme prévu à l'article 5 du contrat, un malus de 0,5 % par jour s'applique : ${fcfa(malus)} à ce jour.` : '')
     + ' Merci de régulariser rapidement.';
 }
