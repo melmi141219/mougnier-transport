@@ -42,29 +42,37 @@ export function actionsDuJour(db, aujourdhui) {
     // du client compris : chaque message demande donc le solde et ces prix d'achat.
     const achatsAvec = l => {
       const { vehiculeIds } = resteAchatAvant(compte.lignes, l);
-      return compte.vehicules.filter(v => vehiculeIds.includes(v.id)).map(v => ({ voiture: libelleVoiture(v), forfait: v.prix.forfait,
-        reste: compte.lignes.find(a => a.type === 'achat' && a.vehiculeIds[0] === v.id).reste }));
+      return compte.vehicules.filter(v => vehiculeIds.includes(v.id)).map(v => ({ id: v.id, conteneurId: v.conteneur_id,
+        voiture: libelleVoiture(v), forfait: v.prix.forfait, reste: compte.lignes.find(a => a.type === 'achat' && a.vehiculeIds[0] === v.id).reste }));
     };
     const total = achats => achats.reduce((s, a) => s + a.reste, 0);
+    // Messages qui demandent un solde : [ligne solde, achats => [action, message]], écrits quand on les connaît tous (plus bas).
+    const aEcrire = [];
 
     for (const l of compte.lignes) {
       if (l.type === 'penalite' || l.etat === 'payee' || l.conteneurId === null) continue;
       const ct = conteneur(l.conteneurId);
-      const achats = l.type === 'solde' ? achatsAvec(l) : [];
-      const base = { conteneurId: ct.id, ligne: l.type, montant: l.reste + total(achats) };
+      const base = { conteneurId: ct.id, ligne: l.type };
       if (l.etat === 'en_retard') {
         const d = derniere('retard', id, ct.id, l.type);
+        // La carte montre ce qui est en retard, base du malus : ce conteneur, ses prix d'achat compris. Le message demande
+        // en plus ceux des autres voitures, dus sans être en retard, que l'argent versé paie d'abord.
+        const montant = l.reste + (l.achatReste ?? 0);
         if (d === null || joursEntre(d, aujourdhui) >= JOURS_ENTRE_RELANCES_DE_RETARD)
-          personnel({ ...base, type: 'retard', malus: l.malus, titre: `${client.nom} — en retard de ${l.joursRetard} jour(s), conteneur ${ct.numero}` },
-            msgRetard({ nom: client.nom, montant: base.montant, achats, depuis: l.enRetardDepuis, malus: l.malus }));
+          aEcrire.push([l.type === 'solde' ? l : null, achats => [
+            { ...base, montant, type: 'retard', malus: l.malus, titre: `${client.nom} — en retard de ${l.joursRetard} jour(s), conteneur ${ct.numero}` },
+            msgRetard({ nom: client.nom, montant, achats: achats.filter(a => a.conteneurId !== ct.id), depuis: l.enRetardDepuis, malus: l.malus })]]);
       } else if (l.type === 'solde' && ['a_relancer', 'exigible'].includes(l.etat) && !ct.date_arrivee && !derniere('solde', id, ct.id)) {
         // après l'arrivée, c'est le message d'arrivée qui porte le montant
-        personnel({ ...base, type: 'relance_solde', titre: `${client.nom} — solde avant l’arrivée du ${ct.numero}` },
-          msgSolde({ nom: client.nom, vehicules: voitures(l.vehiculeIds), navire: ct.navire, eta: ct.eta, montant: base.montant, achats,
-            douaneAPrevoir: ligne('douane', ct.id)?.reste ?? 0,
-            douaneComprise: compte.vehicules.filter(v => l.vehiculeIds.includes(v.id)).every(v => v.mode === 'unique') }));
+        aEcrire.push([l, achats => {
+          const montant = l.reste + total(achats);
+          return [{ ...base, montant, type: 'relance_solde', titre: `${client.nom} — solde avant l’arrivée du ${ct.numero}` },
+            msgSolde({ nom: client.nom, vehicules: voitures(l.vehiculeIds), navire: ct.navire, eta: ct.eta, montant, achats,
+              douaneAPrevoir: ligne('douane', ct.id)?.reste ?? 0,
+              douaneComprise: compte.vehicules.filter(v => l.vehiculeIds.includes(v.id)).every(v => v.mode === 'unique') })];
+        }]);
       } else if (l.type === 'douane' && l.etat === 'exigible' && !derniere('douane', id, ct.id)) {
-        personnel({ ...base, type: 'douane', titre: `${client.nom} — douane, conteneur ${ct.numero}` },
+        personnel({ ...base, montant: l.reste, type: 'douane', titre: `${client.nom} — douane, conteneur ${ct.numero}` },
           msgDouane({ nom: client.nom, vehicules: voitures(l.vehiculeIds), montant: l.reste, adresse }));
       }
     }
@@ -80,11 +88,12 @@ export function actionsDuJour(db, aujourdhui) {
       const aBord = compte.vehicules.filter(v => v.conteneur_id === ct.id);
       if (!aBord.length) continue;
       if (ct.date_arrivee && !derniere('arrivee', id, ct.id)) {
-        const solde = ligne('solde', ct.id);
-        const achats = solde ? achatsAvec(solde) : [];
-        const montant = (solde?.reste ?? 0) + total(achats);
-        personnel({ type: 'prevenir_arrivee', conteneurId: ct.id, montant, titre: `${client.nom} — prévenir de l’arrivée du ${ct.numero}` },
-          msgArrivee({ nom: client.nom, vehicules: aBord.map(libelleVoiture), dateArrivee: ct.date_arrivee, montant, achats, delaiJours }));
+        const solde = ligne('solde', ct.id) ?? null;
+        aEcrire.push([solde, achats => {
+          const montant = (solde?.reste ?? 0) + total(achats);
+          return [{ type: 'prevenir_arrivee', conteneurId: ct.id, montant, titre: `${client.nom} — prévenir de l’arrivée du ${ct.numero}` },
+            msgArrivee({ nom: client.nom, vehicules: aBord.map(libelleVoiture), dateArrivee: ct.date_arrivee, montant, achats, delaiJours })];
+        }]);
       }
       // comme pour la remise : tout ce que l'argent paie jusqu'à la dernière ligne de ce conteneur, et les pénalités
       const toutPaye = resteJusqua(compte.lignes, ct.id) + penalitesNonPayees === 0;
@@ -94,12 +103,23 @@ export function actionsDuJour(db, aujourdhui) {
       }
     }
 
-    // Prix d'achat dû depuis 3 jours, sans autre message pour ce client aujourd'hui : le point du compte, tous les 7 jours.
+    // Un prix d'achat n'est demandé qu'une fois par jour : dans le message du conteneur de sa voiture s'il y en a un
+    // aujourd'hui (un seul par conteneur), sinon dans le premier message qui le compte.
+    const avecMessage = new Set(aEcrire.filter(([s]) => s).map(([s]) => s.conteneurId));
+    const cites = new Set();
+    for (const [s, ecrire] of aEcrire) {
+      const achats = !s ? [] : achatsAvec(s).filter(a => a.conteneurId === s.conteneurId || !(cites.has(a.id) || avecMessage.has(a.conteneurId)));
+      for (const a of achats) cites.add(a.id);
+      personnel(...ecrire(achats));
+    }
+
+    // Prix d'achat dû depuis 3 jours, sans autre message pour ce client aujourd'hui (à envoyer ou déjà envoyé) :
+    // le point du compte, tous les 7 jours.
     const achatsDus = compte.lignes.filter(l => l.type === 'achat' && l.reste > 0);
     const envoye = derniere('solde', id, null, 'achat');
     if (achatsDus.some(l => l.exigibleLe <= ajouterJours(aujourdhui, -JOURS_AVANT_RELANCE_ACHAT))
       && (envoye === null || joursEntre(envoye, aujourdhui) >= JOURS_ENTRE_RELANCES_ACHAT)
-      && !actions.some(a => a.clientId === id && a.message))
+      && !actions.some(a => a.clientId === id && a.message) && !relances.some(r => r.client_id === id && r.envoye_le === aujourdhui))
       personnel({ type: 'relance_achat', conteneurId: null, ligne: 'achat', montant: total(achatsDus), titre: `${client.nom} — prix d’achat à régler` }, msgPointCompte(compte));
   }
 

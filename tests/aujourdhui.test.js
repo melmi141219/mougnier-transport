@@ -206,11 +206,15 @@ test('prix d’achat : relance 3 jours après la commande, puis 7 jours après l
 });
 
 test('prix d’achat : pas de relance le jour où le client reçoit déjà un message', async () => {
-  const { s, id, conteneur } = await prep();
+  const { s, ct, id, conteneur } = await prep();
   conteneur({ eta: '2026-12-10' });
   const a = toutesLesActions(s.db, '2026-12-01').filter(x => [id('Alice'), id('Carole Mba')].includes(x.clientId));
   // la relance de solde de Carole demande déjà son prix d'achat ; Alice n'a pas d'autre message
   assert.deepEqual(a.map(x => [x.type, x.clientId]), [['relance_solde', id('Carole Mba')], ['relance_achat', id('Alice')]]);
+  // relance de solde marquée envoyée : le même jour, le prix d'achat qu'elle demandait ne se redemande pas
+  s.aujourdhui = '2026-12-01';
+  assert.equal((await s.post('/relances', { type: 'solde', client_id: id('Carole Mba'), conteneur_id: ct }, s.collab)).status, 302);
+  assert.deepEqual(toutesLesActions(s.db, '2026-12-01').filter(x => x.clientId === id('Carole Mba')).map(x => x.type), []);
   await s.fermer();
 });
 
@@ -232,8 +236,27 @@ test('forfait payable en entier à la commande, rien versé : relance, arrivée 
   await s.post('/relances', { type: 'arrivee', client_id: fabrice, conteneur_id: ct }, s.collab);
   const retard = de('2026-12-25').filter(x => x.type === 'retard');
   assert.deepEqual(retard.map(x => [x.montant, x.malus]), [[5500000, malus(5500000, 5)]]); // 137 500
-  assert.match(retard[0].message, /5 500 000 F restent à régler depuis le 20\/12\/2026/);
+  assert.match(retard[0].message, /5 500 000 F restent à régler depuis le 20\/12\/2026\./); // son propre prix d'achat est dans le retard
   assert.ok(!de('2026-12-25').some(x => x.type === 'a_remettre'));
+  await s.fermer();
+});
+
+test('deux relances le même jour : le prix d’achat n’est demandé qu’une fois, dans le message du conteneur de sa voiture', async () => {
+  const { s, ct, id, conteneur } = await prep();
+  const fabrice = id('Fabrice');
+  // K5 (KOREA, attendu le 10/12) au forfait payable en entier à la commande, son solde est à 0 ; une 2e voiture au forfait
+  // dans TSTU0000001, attendu le 05/12 ; rien de versé. L'argent paierait le K5, puis le conteneur 1, puis KOREA.
+  s.db.prepare("UPDATE vehicules SET a_la_commande = forfait WHERE modele = 'K5'").run();
+  s.db.prepare('UPDATE mouvements SET annule = 1 WHERE client_id = ?').run(fabrice);
+  const ct1 = s.db.prepare("SELECT id FROM conteneurs WHERE numero = 'TSTU0000001'").get().id;
+  s.db.prepare("UPDATE conteneurs SET eta = '2026-12-05' WHERE id = ?").run(ct1);
+  s.db.prepare(`INSERT INTO vehicules (type, client_id, commande_id, conteneur_id, marque, modele, forfait)
+    VALUES ('vente', ?, ?, ?, 'Kia', 'Morning', 1000000)`).run(fabrice, commande(s, fabrice), ct1);
+  conteneur({ eta: '2026-12-10' });
+  const a = actionsDuJour(s.db, '2026-12-01').filter(x => x.clientId === fabrice);
+  assert.deepEqual(a.map(x => [x.type, x.conteneurId, x.montant]), [['relance_solde', ct1, 1000000], ['relance_solde', ct, 5500000]]);
+  assert.match(a[0].message, /Merci de régler le solde de 1 000 000 F avant cette date\./);
+  assert.match(a[1].message, /Merci de régler 5 500 000 F avant cette date, dont 5 500 000 F dus à la commande \(Kia K5 2017\) à régler dès maintenant\./);
   await s.fermer();
 });
 
@@ -247,9 +270,10 @@ test('retard : le montant demandé comprend le prix d’achat de l’autre voitu
   await s.post('/relances', { type: 'arrivee', client_id: alice, conteneur_id: ct }, s.collab);
   const retard = () => actionsDuJour(s.db, '2026-12-25').find(x => x.clientId === alice && x.type === 'retard');
   // 4 090 000 versés = prix d'achat de l'Avante 1 800 000 + 2 290 000 sur celui de la Santa Fe (reste 710 000).
-  // Transport de l'Avante : 2 834 000 − 1 800 000 = 1 034 000, seul en retard : le malus ne porte que sur lui.
-  assert.deepEqual([retard().montant, retard().malus], [1744000, malus(1034000, 5)]);
-  assert.match(retard().message, /1 744 000 F restent à régler depuis le 20\/12\/2026, dont 710 000 F de prix d’achat \(Hyundai Santa Fe\) à régler dès maintenant\./);
+  // Transport de l'Avante : 2 834 000 − 1 800 000 = 1 034 000, seul en retard : la carte montre ce montant, base du malus.
+  // Le message demande en plus le prix d'achat de la Santa Fe, dû mais pas en retard, sans lequel l'Avante n'est pas remise.
+  assert.deepEqual([retard().montant, retard().malus], [1034000, malus(1034000, 5)]);
+  assert.match(retard().message, /1 744 000 F restent à régler : 1 034 000 F en retard depuis le 20\/12\/2026, et 710 000 F de prix d’achat \(Hyundai Santa Fe\) à régler dès maintenant, que vos versements règlent en premier\. Comme prévu/);
   verser(s, alice, 1744000, '2026-12-25');
   assert.equal(retard(), undefined); // ce montant suffit : le transport de l'Avante est réglé
   await s.fermer();

@@ -8,12 +8,12 @@ const majuscule = texte => texte[0].toUpperCase() + texte.slice(1);
 
 // achats : les prix d'achat encore dus compris dans le montant, [{ voiture, forfait, reste }] ; l'argent versé va d'abord à eux.
 // Pour un forfait, c'est le montant dû à la commande.
-const dontAchats = achats => {
+const lesAchats = achats => {
   const part = (liste, quoi) => liste.length
     ? `${fcfa(liste.reduce((s, a) => s + a.reste, 0))} ${quoi} (${liste.map(a => a.voiture).join(', ')})` : '';
-  const parts = [part(achats.filter(a => !a.forfait), 'de prix d’achat'), part(achats.filter(a => a.forfait), 'dus à la commande')].filter(Boolean);
-  return parts.length ? `, dont ${parts.join(' et ')} à régler dès maintenant` : '';
+  return [part(achats.filter(a => !a.forfait), 'de prix d’achat'), part(achats.filter(a => a.forfait), 'dus à la commande')].filter(Boolean).join(' et ');
 };
+const dontAchats = achats => achats.length ? `, dont ${lesAchats(achats)} à régler dès maintenant` : '';
 
 // douaneComprise : le client paie tout en une fois (forfait ou prix unique), le solde contient déjà la douane.
 export function msgSolde({ nom, vehicules, navire, eta, montant, achats = [], douaneAPrevoir, douaneComprise = false }) {
@@ -38,9 +38,13 @@ export function msgDouane({ nom, vehicules, montant, adresse }) {
     + (vehicules.length > 1 ? ' Les véhicules vous sont remis dès réception.' : ' Le véhicule vous est remis dès réception.');
 }
 
+// montant : la somme en retard, base du malus ; achats : les prix d'achat d'autres voitures, dus sans être en retard.
 export function msgRetard({ nom, montant, depuis, malus, achats = [] }) {
   // Le malus n'est cité que s'il est prévu par le contrat du client (malus > 0).
-  return `Bonjour ${nom}, sauf erreur de notre part, ${fcfa(montant)} restent à régler depuis le ${dateFr(depuis)}${dontAchats(achats)}.`
+  const total = montant + achats.reduce((s, a) => s + a.reste, 0);
+  return `Bonjour ${nom}, sauf erreur de notre part, `
+    + (achats.length ? `${fcfa(total)} restent à régler : ${fcfa(montant)} en retard depuis le ${dateFr(depuis)}, et ${lesAchats(achats)}`
+      + ' à régler dès maintenant, que vos versements règlent en premier.' : `${fcfa(montant)} restent à régler depuis le ${dateFr(depuis)}.`)
     + (malus > 0 ? ` Comme prévu à l'article 5 du contrat, un malus de 0,5 % par jour s'applique : ${fcfa(malus)} à ce jour.` : '')
     + ' Merci de régulariser rapidement.';
 }

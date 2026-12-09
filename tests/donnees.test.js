@@ -80,11 +80,11 @@ test('mise à jour du 11/11 : conteneur 2, dates MSC, voitures de Gaston, relanc
   const tri = liste => liste.sort((x, y) => x[0] - y[0]);
   assert.deepEqual(relances('2026-12-25'), []);
   // Les versements paient d'abord les prix d'achat : la relance demande le solde du conteneur et le prix d'achat encore dû
-  // des autres voitures. Alice : 1 034 000 + 710 000 (Santa Fe). Carole : 1 097 000 (ct 2) ou 2 095 000 (KOREA), + 2 400 000
-  // (2e i30). Delphine : 1 124 000 + 600 000 (2e Tivoli).
+  // des autres voitures. Alice : 1 034 000 + 710 000 (Santa Fe). Carole : 1 097 000 (ct 2) + 2 400 000 (2e i30).
+  // Delphine : 1 124 000 + 600 000 (2e Tivoli). Le 30/12, le 2e i30 est déjà demandé avec le ct 2 : KOREA, 2 095 000 seuls.
   assert.deepEqual(relances('2026-12-26'), tri([[id('Gaston'), 3150000], [id('Estelle'), 2000000], [id('Alice'), 1744000], [id('Carole Mba'), 3497000]]));
   assert.deepEqual(relances('2026-12-30'), tri([[id('Gaston'), 3150000], [id('Estelle'), 2000000], [id('Alice'), 1744000],
-    [id('Carole Mba'), 3497000], [id('Carole Mba'), 4495000], [id('Delphine'), 1724000], [id('Fabrice'), 3500000]]));
+    [id('Carole Mba'), 3497000], [id('Carole Mba'), 2095000], [id('Delphine'), 1724000], [id('Fabrice'), 3500000]]));
   assert.equal(actionsDuJour(db, '2026-11-11').filter(a => a.type === 'annonce_depart').length, 3);
 });
 
@@ -96,4 +96,36 @@ test('le prix d’achat de chaque voiture est dû dès le jour de la commande', 
   const c = compteClient(base(), idDe(base(), 'Alice'), '2026-11-10');
   assert.deepEqual(c.vehicules.map(v => v.commandeLe), ['2026-11-10', '2026-11-10']);
   assert.deepEqual(c.lignes.filter(l => l.type === 'achat').map(l => [l.montant, l.exigibleLe]), [[1800000, '2026-11-10'], [3000000, '2026-11-10']]);
+});
+
+test('un même prix d’achat n’est jamais demandé deux fois le même jour à un client', () => {
+  const db = base();
+  appliquerSuiviDu11Novembre(db, { date: '2026-11-11' });
+  const carole = idDe(db, 'Carole Mba');
+  const ct = numero => db.prepare('SELECT id FROM conteneurs WHERE numero = ?').get(numero).id;
+  const deCarole = jour => actionsDuJour(db, jour).filter(a => a.clientId === carole);
+  // Pour chaque client : les prix d'achat cités dans ses messages du jour ne dépassent pas ceux qu'il doit encore.
+  const verifier = jour => {
+    const cites = new Map();
+    for (const a of actionsDuJour(db, jour).filter(a => a.clientId && a.message))
+      for (const [, m] of a.message.matchAll(/(\d{1,3}(?: \d{3})*) F (?:de prix d’achat|dus à la commande)/g))
+        cites.set(a.clientId, (cites.get(a.clientId) ?? 0) + Number(m.replaceAll(' ', '')));
+    for (const [c, montant] of cites) {
+      const dus = compteClient(db, c, jour).lignes.filter(l => l.type === 'achat').reduce((s, l) => s + l.reste, 0);
+      assert.ok(montant <= dus, `${jour}, client ${c} : ${montant} F de prix d’achat demandés pour ${dus} F dus`);
+    }
+  };
+  // 30/12 : deux relances de solde. Ensemble, elles règlent juste les deux soldes : 2 400 000 + 1 097 000 + 2 095 000.
+  assert.deepEqual(deCarole('2026-12-30').map(a => [a.type, a.montant]), [['relance_solde', 3497000], ['relance_solde', 2095000]]);
+  verifier('2026-12-30');
+  // 05/01 : le conteneur 2 arrive pendant que KOREA est encore à relancer
+  db.prepare("UPDATE conteneurs SET date_arrivee = '2027-01-05' WHERE id = ?").run(ct('TSTU0000002'));
+  assert.deepEqual(deCarole('2027-01-05').map(a => a.type), ['relance_solde', 'prevenir_arrivee']);
+  verifier('2027-01-05');
+  // 20/01 : le conteneur 2, annoncé le 05/01, est en retard ; KOREA est arrivé le 09/01
+  for (const { id } of db.prepare('SELECT id FROM clients').all())
+    db.prepare("INSERT INTO relances (type, client_id, conteneur_id, envoye_le, par) VALUES ('arrivee', ?, ?, '2027-01-05', 'eric')").run(id, ct('TSTU0000002'));
+  db.prepare("UPDATE conteneurs SET date_arrivee = '2027-01-09' WHERE id = ?").run(ct('TSTU0000003'));
+  assert.deepEqual(deCarole('2027-01-20').map(a => a.type), ['retard', 'prevenir_arrivee']);
+  verifier('2027-01-20');
 });

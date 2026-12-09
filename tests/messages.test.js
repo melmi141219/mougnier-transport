@@ -133,8 +133,10 @@ test('msgSolde, msgArrivee et msgRetard nomment les prix d’achat compris dans 
     new RegExp(`Merci de régler 2 834 000 F avant cette date, ${dont}`));
   assert.match(msgArrivee({ nom: 'Alice', vehicules: ['Hyundai Avante'], dateArrivee: '2026-12-10', montant: 2834000, achats, delaiJours: 10 }),
     new RegExp(`Il reste 2 834 000 F à régler sous 10 jours, ${dont}`));
+  // retard : le montant en retard d'un côté, les prix d'achat des autres voitures (dus, pas en retard) de l'autre
   assert.match(msgRetard({ nom: 'Alice', montant: 2834000, depuis: '2026-12-20', malus: 0, achats }),
-    new RegExp(`2 834 000 F restent à régler depuis le 20/12/2026, ${dont}`));
+    /4 634 000 F restent à régler : 2 834 000 F en retard depuis le 20\/12\/2026, et 800 000 F de prix d’achat \(Hyundai Santa Fe\) et 1 000 000 F dus à la commande \(Kia Morning\) à régler dès maintenant, que vos versements règlent en premier\./);
+  assert.match(msgRetard({ nom: 'Alice', montant: 2834000, depuis: '2026-12-20', malus: 0 }), /, 2 834 000 F restent à régler depuis le 20\/12\/2026\. Merci/);
 });
 
 test('msgSolde dit que la douane est comprise quand le client paie tout en une fois', () => {
