@@ -45,7 +45,9 @@ CREATE TABLE IF NOT EXISTS vehicules (
     CHECK (statut IN ('commandee','achetee','chargee','en_mer','arrivee','dedouanee','remise')),
   annulee INTEGER NOT NULL DEFAULT 0, notes TEXT,
   -- coûts réels : visibles et modifiables par l'administrateur seulement (page Marges)
-  achat_reel_won INTEGER, achat_reel_fcfa INTEGER, transport_reel INTEGER);
+  achat_reel_won INTEGER, achat_reel_fcfa INTEGER, transport_reel INTEGER,
+  -- forfait : ce que le client paie à la commande ; verrou_achat : prix d'achat figé avec le contrat
+  a_la_commande INTEGER, verrou_achat INTEGER);
 -- Ristournes : geste d'Eric quand la douane réelle a coûté moins que la douane facturée au client.
 CREATE TABLE IF NOT EXISTS ristournes (
   id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL REFERENCES clients(id),

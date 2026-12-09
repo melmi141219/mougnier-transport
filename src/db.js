@@ -23,12 +23,17 @@ const REGLAGES_PAR_DEFAUT = {
   matelas_cout_1: '8000', matelas_cout_2: '16000', matelas_cout_3: '30000',
 };
 
-// [table, colonne, définition (INTEGER par défaut)] : une colonne NOT NULL doit avoir une valeur par défaut.
+// [table, colonne, définition (INTEGER par défaut), reprise] : une colonne NOT NULL doit avoir une valeur par défaut.
+// La reprise ne tourne qu'une fois, avec l'ajout de la colonne.
 const COLONNES_AJOUTEES = [
   ['commandes', 'delai_jours'], ['conteneurs', 'frais_coree_won'], ['conteneurs', 'fret_usd'],
   ['vehicules', 'achat_reel_won'], ['vehicules', 'achat_reel_fcfa'], ['vehicules', 'transport_reel'],
   ['mouvements', 'frais_envoi'],
   ['versements_fournisseur', 'destinataire', "TEXT NOT NULL DEFAULT 'fournisseur' CHECK (destinataire IN ('fournisseur','transporteur'))"],
+  ['vehicules', 'a_la_commande'],
+  // voitures déjà sous contrat : leur prix d'achat se fige avec leur prix ; un forfait attend le montant saisi par Eric
+  ['vehicules', 'verrou_achat', 'INTEGER', `UPDATE vehicules SET verrou_achat = MIN(COALESCE(achat, 0), verrou_hors_douane)
+    WHERE verrou_hors_douane IS NOT NULL AND forfait IS NULL`],
 ];
 
 // Base créée avant les comptes partenaires : sa table utilisateurs n'accepte que deux rôles, et SQLite ne sait pas
@@ -65,9 +70,9 @@ export function ouvrirBase(fichier) {
   db.exec(SCHEMA);
   accepterRolesPartenaires(db);
   // Base créée par une version plus ancienne : on ajoute les colonnes apparues depuis.
-  for (const [table, colonne, definition = 'INTEGER'] of COLONNES_AJOUTEES) {
+  for (const [table, colonne, definition = 'INTEGER', reprise] of COLONNES_AJOUTEES) {
     if (!db.prepare(`PRAGMA table_info(${table})`).all().some(c => c.name === colonne))
-      db.exec(`ALTER TABLE ${table} ADD COLUMN ${colonne} ${definition}`);
+      transaction(db, () => { db.exec(`ALTER TABLE ${table} ADD COLUMN ${colonne} ${definition}`); if (reprise) db.exec(reprise); });
   }
   const inserer = db.prepare('INSERT OR IGNORE INTO reglages (cle, valeur) VALUES (?, ?)');
   for (const [cle, valeur] of Object.entries(REGLAGES_PAR_DEFAUT)) inserer.run(cle, valeur);
