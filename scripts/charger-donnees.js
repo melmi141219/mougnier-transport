@@ -69,7 +69,8 @@ export function chargerDonnees(db, { date = aujourdHui() } = {}) {
     voiture({ client_id: delphine, commande_id: cDelphine, marque: 'SsangYong', modele: 'Tivoli', achat: 2.8 * M, transport: 0.8 * M });
     versement(delphine, 5 * M);
 
-    // Lucien a signé un contrat papier le 10/11/2026 : prix fixé à 3 600 000, un seul solde à l'arrivée.
+    // Lucien a signé un contrat papier le 10/11/2026 : prix fixé à 3 600 000, payable en une fois :
+    // le prix d'achat (1 400 000) dès la commande, puis le reste (2 200 000) à l'arrivée.
     const lucien = client('Lucien');
     voiture({ client_id: lucien, commande_id: commande(lucien, 'unique', 1), marque: 'Chevrolet', modele: 'Aveo', version: 'LS', annee: 2015,
       couleur: 'Noire', energie_boite: 'Essence / automatique', achat: 1.4 * M, transport: 0.8 * M, arrondi: -8000,
