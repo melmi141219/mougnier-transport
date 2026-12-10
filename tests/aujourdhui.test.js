@@ -447,3 +447,15 @@ test('« rien d’autre à payer » seulement quand le montant ne contient que c
   assert.match(relance(), /Merci de régler 6 500 000 F avant cette date, dont 1 000 000 F dus à la commande \(Kia Morning\) à régler dès maintenant\. Merci de votre confiance\./);
   await s.fermer();
 });
+
+test('prix d’achat : le point du compte attend 7 jours après le dernier message du client, quel qu’il soit', async () => {
+  const { s, ct, id, conteneur } = await prep();
+  const carole = id('Carole Mba');
+  conteneur({ eta: '2026-12-10' });
+  // la relance de solde du 01/12 demande déjà le prix d'achat de la 2e i30
+  s.aujourdhui = '2026-12-01';
+  await s.post('/relances', { type: 'solde', client_id: carole, conteneur_id: ct }, s.collab);
+  const deCarole = jour => relancesAchat(s.db, jour).filter(x => x.clientId === carole).length;
+  assert.deepEqual([deCarole('2026-12-02'), deCarole('2026-12-07'), deCarole('2026-12-08')], [0, 0, 1]);
+  await s.fermer();
+});

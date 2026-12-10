@@ -126,13 +126,13 @@ export function actionsDuJour(db, aujourdhui) {
       personnel(...ecrire(tranche));
     }
 
-    // Prix d'achat dû depuis 3 jours, sans autre message pour ce client aujourd'hui (à envoyer ou déjà envoyé) :
-    // le point du compte, tous les 7 jours.
+    // Prix d'achat dû depuis 3 jours, sans autre message à envoyer à ce client aujourd'hui : le point du compte,
+    // 7 jours après le dernier message personnel envoyé, quel qu'il soit (une relance de solde demande déjà ce prix).
     const achatsDus = compte.lignes.filter(l => l.type === 'achat' && l.reste > 0);
-    const envoye = derniere('solde', id, null, 'achat');
+    const envoye = relances.filter(r => r.client_id === id).map(r => r.envoye_le).sort().at(-1) ?? null;
     if (achatsDus.some(l => l.exigibleLe <= ajouterJours(aujourdhui, -JOURS_AVANT_RELANCE_ACHAT))
       && (envoye === null || joursEntre(envoye, aujourdhui) >= JOURS_ENTRE_RELANCES_ACHAT)
-      && !actions.some(a => a.clientId === id && a.message) && !relances.some(r => r.client_id === id && r.envoye_le === aujourdhui))
+      && !actions.some(a => a.clientId === id && a.message))
       personnel({ type: 'relance_achat', conteneurId: null, ligne: 'achat', montant: somme(achatsDus), titre: `${client.nom} — prix d’achat à régler` }, msgPointCompte(compte));
   }
 
