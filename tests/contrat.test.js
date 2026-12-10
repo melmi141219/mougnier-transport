@@ -422,6 +422,29 @@ test('contrat papier puis nouvelle commande : l’argent que couvre le contrat p
   await s.fermer();
 });
 
+test('contrat papier d’une commande plus récente : réémettre le contrat de la plus ancienne lui garde son acompte', async () => {
+  const s = await demarrer();
+  await s.post('/clients', { nom: 'Paul' }, s.collab);
+  const paul = idClient(s, 'Paul');
+  const commander = async (modele, achat) => {
+    await s.post(`/clients/${paul}/commandes`, { mode: 'deux' }, s.collab);
+    const cmd = s.db.prepare('SELECT MAX(id) id FROM commandes').get().id;
+    await s.post('/vehicules', { type: 'vente', commande_id: cmd, marque: 'Kia', modele, achat, transport: '500 000' }, s.collab);
+    await s.post(`/clients/${paul}/mouvements`, { sens: 'entree', montant: achat, date: s.aujourdhui, mode: 'especes' }, s.collab);
+    return cmd;
+  };
+  const c1 = await commander('Morning', '2 000 000');
+  assert.equal((await s.post(`/commandes/${c1}/contrat`, {}, s.collab)).status, 302);
+  s.aujourdhui = '2026-11-15';
+  assert.equal((await s.post(`/commandes/${await commander('Picanto', '1 000 000')}/papier`, {}, s.collab)).status, 302);
+  s.aujourdhui = '2026-11-20';
+  assert.equal((await s.post(`/commandes/${c1}/contrat`, { prix: 'garder' }, s.collab)).status, 302);
+  // le contrat papier de la Picanto couvre son prix d'achat (1 000 000), pas celui de la Morning, déjà payé et quittancé
+  // (avant : acompte 540 000, et 1 460 000 de prix d'achat redemandés à la signature)
+  assert.deepEqual(echeancier(dernierContrat(s)), [['acompte', null, 2000000], ['solde', null, 725000], ['douane', null, 1375000]]);
+  await s.fermer();
+});
+
 test('« payable comme suit » ne liste pas de ligne à 0 ; tout payé, le contrat le dit en une phrase', async () => {
   let s = await demarrer({ donnees: true });
   // K5 payable en entier à la commande : son solde vaut 0, il reste dans le tableau (dernière ligne de solde), pas dans la liste

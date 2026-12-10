@@ -142,11 +142,12 @@ export function emettreContrat(db, commandeId, utilisateur, aujourdhui, { garder
     if (ancien) db.prepare("UPDATE documents SET etat = 'remplace' WHERE id = ?").run(ancien.id);
 
     const compte = compteClient(db, commande.client_id, aujourdhui);
-    // Un contrat papier couvre au plus ce que sa commande a reçu dans le compte sans cette commande-ci :
-    // la plateforme ne connaît pas son acompte, et l'argent que lui prend le prix d'achat de cette commande est déjà quittancé.
+    // Un contrat papier couvre au plus ce que sa commande a reçu dans le compte sans cette commande-ci si elle est plus
+    // récente que lui : la plateforme ne connaît pas son acompte, et l'argent que lui prend le prix d'achat de cette commande
+    // est déjà quittancé. Plus ancienne, cette commande garde sa place dans l'ordre de l'argent (compte entier).
     const sans = compteClient(db, commande.client_id, aujourdhui, { sansCommande: commandeId });
     const papiers = [...new Set(sans.vehicules.filter(v => v.contrat_papier).map(v => v.commande_id))];
-    const couvertParPapier = somme(papiers, c => somme(lignesDeLaCommande(sans, c), l => l.paye));
+    const couvertParPapier = somme(papiers, c => somme(lignesDeLaCommande(c > commandeId ? compte : sans, c), l => l.paye));
     const total = somme(voitures, v => v.prix.total);
     const douane = somme(voitures, v => v.prix.douane);
     const { acompte, echeancier } = echeancierDuContrat(compte, commandeId, {
