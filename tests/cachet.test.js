@@ -72,5 +72,6 @@ test('chaque page imprimée porte « N° … — page x / y », et « Fait à »
   for (const regle of [':root { --numero: attr(data-numero); }', '@bottom-center { content: "N° " var(--numero, "") " — page " counter(page) " / " counter(pages);',
     'p:has(+ .signatures) { break-after: avoid; }'])
     assert.ok(css.includes(regle), regle);
+  assert.match(css, /^h2 \{[^}]*break-after: avoid;/m); // un titre ne reste pas seul en bas de page
   await s.fermer();
 });
