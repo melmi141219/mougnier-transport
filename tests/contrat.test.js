@@ -85,6 +85,10 @@ test('forfait (Fabrice) : acompte, un seul solde, pas de ligne douane ni de déc
   assert.deepEqual(echeancier(dernierContrat(s)), [['acompte', null, 2000000], ['solde', 'TSTU0000003', 3500000]]);
   assert.ok(!texte.includes('Dès la fin des démarches du transitaire'));
   assert.ok(!texte.includes('Frais de service'));
+  // ni prix d'achat ni douane dans l'échéancier : la phrase sur leur ordre n'a pas lieu d'être
+  assert.ok(texte.includes('<h1>Acte de vente de véhicule avec versement d’acompte</h1>'));
+  assert.ok(texte.includes('<p>Les versements de l’Acquéreur règlent les échéances dans leur ordre.'));
+  assert.ok(!texte.includes('puis la douane'));
   await s.fermer();
 });
 
@@ -380,9 +384,13 @@ test('contrat papier puis nouvelle commande : l’argent que couvre le contrat p
   // or ces 600 000 font partie des 2 000 000 que le contrat papier de l'Aveo couvre déjà (1 400 000 + 600 000)
   const picanto = s.db.prepare("SELECT id FROM vehicules WHERE modele = 'Picanto'").get().id;
   assert.equal(compteClient(s.db, lucien, s.aujourdhui).lignes.find(l => l.type === 'achat' && l.vehiculeIds[0] === picanto).paye, 600000);
-  assert.equal((await s.post(`/commandes/${cmd}/contrat`, {}, s.collab)).status, 302);
+  const r = await s.post(`/commandes/${cmd}/contrat`, {}, s.collab);
+  assert.equal(r.status, 302);
   const d = dernierContrat(s);
   assert.equal(d.acompte, 0);
+  const texte = await (await s.get(r.headers.get('location'), s.collab)).text();
+  assert.ok(texte.includes('<h1>Acte de vente de véhicule</h1>')); // pas « avec versement d’acompte »
+  assert.ok(texte.includes('Les versements de l’Acquéreur règlent d’abord le prix d’achat du véhicule, puis son transport, puis la douane'));
   // Picanto : 1 000 000 + 500 000 + 9 % (135 000) = 1 635 000 hors douane, douane 55 % de 1 500 000 = 825 000
   assert.deepEqual(echeancier(d), [['achat', null, 1000000], ['solde', null, 635000], ['douane', null, 825000]]);
   assert.equal(d.echeancier.reduce((t, x) => t + x.montant, 0), d.total);
@@ -398,6 +406,7 @@ test('« payable comme suit » ne liste pas de ligne à 0 ; tout payé, le contr
   assert.ok(texte.includes('<li>Montant payable à la commande : <span class="montant">3 500 000 F CFA</span>'));
   assert.ok(!texte.includes('Solde — conteneur TSTU0000003 : '));
   assert.ok(!texte.includes('zéro'));
+  assert.ok(texte.includes('<p>Les versements de l’Acquéreur règlent d’abord le montant payable à la commande, puis le solde, dans l’ordre des échéances.'));
   await s.fermer();
 
   s = await demarrer();

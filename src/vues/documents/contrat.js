@@ -33,12 +33,18 @@ export function rendreContrat(d, doc) {
   const detaille = d.vehicules.some(v => !v.forfait);
   const ristourne = d.echeancier.find(x => x.type === 'ristourne');
   const aPayer = d.echeancier.filter(x => x.type !== 'acompte' && x.type !== 'ristourne' && x.montant > 0);
+  const aLigne = type => d.echeancier.some(x => x.type === type);
+  // l'ordre prix d'achat → transport → douane ne se dit que d'un véhicule détaillé dont l'échéancier a ces lignes
+  const ordre = detaille && (aLigne('achat') || aLigne('douane'))
+    ? `règlent d’abord le prix d’achat ${pluriel ? 'des véhicules, puis leur transport' : 'du véhicule, puis son transport'}, puis la douane, dans l’ordre des échéances`
+    : aLigne('achat') ? 'règlent d’abord le montant payable à la commande, puis le solde, dans l’ordre des échéances'
+    : 'règlent les échéances dans leur ordre';
 
   return feuille({
     doc, donnees: d,
     actions: doc.etat === 'emis' ? html`<form method="post" action="/documents/${doc.id}/signe"><button>Marquer comme signé</button></form>` : '',
     corps: html`
-      <h1>Acte de vente ${pluriel ? 'de véhicules' : 'de véhicule'} avec versement d’acompte</h1>
+      <h1>Acte de vente ${pluriel ? 'de véhicules' : 'de véhicule'}${d.acompte > 0 ? ' avec versement d’acompte' : ''}</h1>
       ${d.remplace ? html`<p class="remplace">Le présent acte annule et remplace le contrat n° ${d.remplace}.</p>` : ''}
 
       <h2>Entre les soussignés</h2>
@@ -73,7 +79,7 @@ export function rendreContrat(d, doc) {
       ${aPayer.length ? html`<p>${d.acompte > 0 || ristourne ? 'Le reste du prix' : 'Le prix'} est payable comme suit :</p>
       <ul>${aPayer.map(x => html`<li>${x.libelle} : ${somme(x.montant)}, ${minuscule(x.moment)}.</li>`)}</ul>`
         : html`<p>Le prix est entièrement payé à la signature du présent acte.</p>`}
-      <p>Les versements de l’Acquéreur règlent d’abord le prix d’achat ${pluriel ? 'des véhicules, puis leur transport' : 'du véhicule, puis son transport'}, puis la douane, dans l’ordre des échéances.
+      <p>Les versements de l’Acquéreur ${ordre}.
         Tout paiement donne lieu à un reçu signé du Vendeur.</p>
       <p>Ce prix est forfaitaire et comprend l’achat ${leVehicule}, ${pluriel ? 'leur transport jusqu’à Libreville et leur dédouanement' : 'son transport jusqu’à Libreville et son dédouanement'}.${detaille ? ' Il se décompose comme suit :' : ''}</p>
       ${detaille ? decomposition(d.vehicules) : ''}
