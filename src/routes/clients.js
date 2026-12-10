@@ -11,7 +11,14 @@ import { sectionsArgent, malusRestant } from './argent.js';
 const NOMS_RELANCES = { achat: 'Relance du prix d’achat', solde: 'Relance du solde avant l’arrivée', arrivee: 'Annonce de l’arrivée', douane: 'Demande de la douane', retard: 'Relance de retard' };
 const NOMS_DOCUMENTS ={ contrat: 'Contrat de vente', recu: 'Reçu', pv: 'Procès-verbal de livraison' };
 const MODES_COMMANDE = [['deux', 'Prix d’achat à la commande, transport avant l’arrivée, puis douane'], ['unique', 'Prix d’achat à la commande, puis le reste à l’arrivée (forfait)']];
-const modeCommande = mode => { const t = MODES_COMMANDE.find(([m]) => m === mode)[1]; return t[0].toLowerCase() + t.slice(1); };
+// La carte d'une commande ne dit que ce qui vaut pour ses voitures : le prix d'achat à la commande s'il y a une ligne achat,
+// « (forfait) » s'il y a un forfait. La liste de choix garde le texte long.
+const modeCommande = (mode, voitures) => {
+  const achat = voitures.some(v => v.prix.aLaCommande > 0);
+  return mode === 'deux'
+    ? (achat ? 'prix d’achat à la commande, transport' : 'solde') + ' avant l’arrivée, puis douane'
+    : (achat ? 'prix d’achat à la commande, puis le reste' : 'un seul solde') + ' à l’arrivée' + (voitures.some(v => v.prix.forfait) ? ' (forfait)' : '');
+};
 
 export function routesClients(app, { db, horloge }) {
   const trouver = req => {
@@ -140,7 +147,7 @@ export function routesClients(app, { db, horloge }) {
 
       <h2>Commandes et voitures</h2>
       ${commandes.map(cmd => html`<section class="carte">
-        <p><strong>Commande n° ${cmd.id}</strong> — ${modeCommande(cmd.mode)}
+        <p><strong>Commande n° ${cmd.id}</strong> — ${modeCommande(cmd.mode, compte.vehicules.filter(v => v.commande_id === cmd.id))}
           ${cmd.contrat_papier ? html` <span class="etat">contrat papier signé</span>` : ''}</p>
         <div class="defile"><table>
           <thead><tr><th>Voiture</th><th>Statut</th><th>Conteneur</th><th class="montant">Hors douane</th><th class="montant">Douane</th><th class="montant">Prix client</th></tr></thead>

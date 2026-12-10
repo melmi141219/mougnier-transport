@@ -84,6 +84,18 @@ test('fiche : une ligne de prix d’achat par voiture, les modes de commande et 
   await s.fermer();
 });
 
+test('carte de commande : « (forfait) » seulement avec un forfait, le prix d’achat seulement s’il y a une ligne achat', async () => {
+  const s = await demarrer({ donnees: true });
+  const carte = async nom => (await (await s.get('/clients/' + idClient(s, nom), s.collab)).text()).match(/Commande n° \d+<\/strong> — ([^\n<]*)/)[1].trim();
+  assert.equal(await carte('Lucien'), 'prix d’achat à la commande, puis le reste à l’arrivée'); // paiement unique, prix calculé
+  assert.equal(await carte('Fabrice'), 'un seul solde à l’arrivée (forfait)'); // forfait sans montant à la commande
+  assert.equal(await carte('Brigitte'), 'prix d’achat à la commande, transport avant l’arrivée, puis douane');
+  await s.post('/clients', { nom: 'Client sans voiture' }, s.collab);
+  await s.post(`/clients/${idClient(s, 'Client sans voiture')}/commandes`, { mode: 'deux' }, s.collab);
+  assert.equal(await carte('Client sans voiture'), 'solde avant l’arrivée, puis douane');
+  await s.fermer();
+});
+
 test('une voiture à moi n’a pas de client et ne compte dans aucun solde', async () => {
   const s = await demarrer();
   assert.equal((await s.post('/vehicules', { type: 'perso', marque: 'Hyundai', modele: 'Grand Starex', annee: '2017' }, s.collab)).status, 302);
