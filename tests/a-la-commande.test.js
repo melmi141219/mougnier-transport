@@ -75,3 +75,15 @@ test('forfait verrouillé par un contrat : la page montre le montant à la comma
   assert.match(t, /Montant saisi à payer à la commande : 2 000 000 F\. Ce montant ne comptera qu’avec un nouveau contrat aux prix recalculés\./);
   await s.fermer();
 });
+
+test('un formulaire sans le champ « À payer à la commande » (page ouverte avant la mise à jour) garde le montant enregistré', async () => {
+  const s = await demarrer({ donnees: true });
+  await nouvelle(s, { forfait: '4 000 000', a_la_commande: '1 500 000' });
+  const { id } = morning(s);
+  assert.equal((await s.post('/vehicules/' + id, { marque: 'Kia', modele: 'Morning', forfait: '4 000 000', notes: 'Couleur à confirmer' }, s.collab)).status, 302);
+  assert.deepEqual({ ...s.db.prepare('SELECT a_la_commande, notes FROM vehicules WHERE id = ?').get(id) }, { a_la_commande: 1500000, notes: 'Couleur à confirmer' });
+  // le montant gardé passe les mêmes contrôles : un forfait plus bas que lui est refusé
+  assert.equal((await s.post('/vehicules/' + id, { marque: 'Kia', modele: 'Morning', forfait: '1 000 000' }, s.collab)).status, 400);
+  assert.equal(s.db.prepare('SELECT forfait FROM vehicules WHERE id = ?').get(id).forfait, 4000000);
+  await s.fermer(); // envoyé vide, il est effacé : test « la collaboratrice … »
+});

@@ -204,7 +204,8 @@ export function routesVehicules(app, { db, horloge }) {
 
   app.post('/vehicules/:id', (req, res) => {
     const ancienne = trouver(req);
-    const v = lire(req.body, ancienne.type);
+    // Un formulaire sans ce champ (page ouverte avant son ajout) garde le montant enregistré, contrôles compris ; envoyé vide, il s'efface.
+    const v = lire(Object.hasOwn(req.body, 'a_la_commande') ? req.body : { ...req.body, a_la_commande: String(ancienne.a_la_commande ?? '') }, ancienne.type);
     db.prepare(`UPDATE vehicules SET marque = :marque, modele = :modele, version = :version, annee = :annee, couleur = :couleur,
       energie_boite = :energie_boite, chassis = :chassis, kilometrage = :kilometrage, achat = :achat, transport = :transport,
       arrondi = :arrondi, forfait = :forfait, a_la_commande = :a_la_commande, notes = :notes WHERE id = :id`).run({ ...v, id: ancienne.id });
