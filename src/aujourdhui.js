@@ -75,7 +75,9 @@ export function actionsDuJour(db, aujourdhui) {
         aEcrire.push({ l, ecrire: tranche => [{ ...base, montant: somme(tranche), type: 'relance_solde', titre: `${client.nom} — solde avant l’arrivée du ${ct.numero}` },
           msgSolde({ nom: client.nom, vehicules: voitures(l.vehiculeIds), navire: ct.navire, eta: ct.eta, montant: somme(tranche),
             achats: detail(tranche.filter(x => x !== l)), douaneAPrevoir: ligne('douane', ct.id)?.reste ?? 0,
-            douaneComprise: compte.vehicules.filter(v => l.vehiculeIds.includes(v.id)).every(v => v.mode === 'unique') })] });
+            // « rien d'autre à payer » seulement si le montant ne contient que ce conteneur
+            douaneComprise: tranche.every(x => x.conteneurId === ct.id)
+              && compte.vehicules.filter(v => l.vehiculeIds.includes(v.id)).every(v => v.mode === 'unique') })] });
       } else if (l.type === 'douane' && l.etat === 'exigible' && !derniere('douane', id, ct.id)) {
         aEcrire.push({ l, seule: true, ecrire: () => [{ ...base, montant: l.reste, type: 'douane', titre: `${client.nom} — douane, conteneur ${ct.numero}` },
           msgDouane({ nom: client.nom, vehicules: voitures(l.vehiculeIds), montant: l.reste, adresse })] });

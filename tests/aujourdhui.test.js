@@ -432,3 +432,18 @@ test('deux relances à 5 jours d’écart, sans versement entre les deux : la 2e
   assert.ok(!toutesLesActions(s.db, '2027-01-25').some(x => x.clientId === carole && x.type === 'retard' && x.conteneurId === korea));
   await s.fermer();
 });
+
+test('« rien d’autre à payer » seulement quand le montant ne contient que ce conteneur', async () => {
+  const { s, id, conteneur } = await prep();
+  const fabrice = id('Fabrice');
+  s.db.prepare('UPDATE mouvements SET annule = 1 WHERE client_id = ?').run(fabrice);
+  conteneur({ eta: '2026-12-10' });
+  const relance = () => actionsDuJour(s.db, '2026-12-01').find(x => x.clientId === fabrice && x.type === 'relance_solde').message;
+  // K5 au forfait, payé en une fois : la douane est comprise, et le montant ne demande que lui
+  assert.match(relance(), /Merci de régler le solde de 5 500 000 F avant cette date\. Ce montant comprend la douane : il n'y aura rien d'autre à payer\./);
+  // une Kia Morning, sans conteneur, 1 000 000 dus à la commande : l'argent la paie d'abord, elle entre dans le montant
+  s.db.prepare(`INSERT INTO vehicules (type, client_id, commande_id, marque, modele, forfait, a_la_commande)
+    VALUES ('vente', ?, ?, 'Kia', 'Morning', 3000000, 1000000)`).run(fabrice, commande(s, fabrice));
+  assert.match(relance(), /Merci de régler 6 500 000 F avant cette date, dont 1 000 000 F dus à la commande \(Kia Morning\) à régler dès maintenant\. Merci de votre confiance\./);
+  await s.fermer();
+});
