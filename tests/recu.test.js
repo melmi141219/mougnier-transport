@@ -71,3 +71,17 @@ test('un ancien reçu sans liste de voitures garde sa phrase ; au-delà de dix v
   assert.ok(rendreRecu({ ...ancien, vehicules: onze }, doc).includes('de ses 11 véhicules : Kia Picanto 2010, Kia Picanto 2011,'));
   assert.ok(rendreRecu({ ...ancien, vehicules: onze.slice(0, 10) }, doc).includes('de ses dix véhicules : '));
 });
+
+// Les reçus faits après coup le 09/12 ont leurs totaux figés à la date du versement : totauxAu le dit.
+test('un reçu dont les totaux sont figés à une date l’écrit au lieu de « à ce jour » ; sans cette date, rien ne change', () => {
+  const ligne = (th, montant) => `<tr><th>${th}</th><td class="montant">${montant}</td></tr>`;
+  const apresCoup = rendreRecu({ ...ancien, date: '2026-10-14', totauxAu: '2026-10-14' }, { ...doc, cree_le: '2026-12-09' });
+  assert.ok(apresCoup.includes(ligne('Total reçu au 14/10/2026', '1 000 000 F')));
+  assert.ok(apresCoup.includes(ligne('Reste à payer au 14/10/2026', '3 766 000 F')));
+  assert.ok(apresCoup.includes('<tr><th>Reçu établi le</th><td>09/12/2026</td></tr>'));
+  assert.ok(!apresCoup.includes('à ce jour'));
+  assert.ok(rendreRecu({ ...ancien, credit: 250000, totauxAu: '2026-10-14' }, doc).includes(ligne('Crédit du client au 14/10/2026', '250 000 F')));
+  const aCeJour = rendreRecu(ancien, doc);
+  assert.ok(aCeJour.includes(ligne('Total reçu à ce jour', '1 000 000 F')));
+  assert.ok(aCeJour.includes(ligne('Reste à payer à ce jour', '3 766 000 F')));
+});

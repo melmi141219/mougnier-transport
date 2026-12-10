@@ -12,6 +12,8 @@ function sesVehicules(liste = []) {
 
 export function rendreRecu(donnees, doc) {
   const d = donnees;
+  // totauxAu : totaux figés à une autre date que l'émission (reçus faits après coup), sinon ceux du jour d'émission
+  const au = d.totauxAu ? `au ${dateFr(d.totauxAu)}` : 'à ce jour';
   return feuille({
     doc, donnees,
     corps: html`
@@ -24,9 +26,9 @@ export function rendreRecu(donnees, doc) {
         <tr><th>Mode de paiement</th><td>${libelleMode(d.mode)}</td></tr>
         ${d.reference ? html`<tr><th>Référence</th><td>${d.reference}</td></tr>` : ''}
         <tr><th>Frais de transfert</th><td>${d.fraisEnvoi ? `Versement avec frais : ${fcfa(d.fraisEnvoi)} de frais d’envoi compris` : d.avecFrais ? 'Versement avec frais (90 000 F par million compris)' : 'Versement sans frais'}</td></tr>
-        <tr><th>Total reçu à ce jour</th><td class="montant">${fcfa(d.totalRecu)}</td></tr>
+        <tr><th>Total reçu ${au}</th><td class="montant">${fcfa(d.totalRecu)}</td></tr>
         ${d.ristournes ? html`<tr><th>Ristourne accordée sur la douane</th><td class="montant">${fcfa(d.ristournes)}</td></tr>` : ''}
-        <tr><th>${d.credit ? 'Crédit du client à ce jour' : 'Reste à payer à ce jour'}</th><td class="montant">${fcfa(d.credit || d.reste)}</td></tr>
+        <tr><th>${d.credit ? `Crédit du client ${au}` : `Reste à payer ${au}`}</th><td class="montant">${fcfa(d.credit || d.reste)}</td></tr>
       </table>
       <table class="signatures">
         <tr><th>Pour MOUGNIER TRANSPORT — ${d.par}</th><th>Le client — ${d.client.nom}</th></tr>
