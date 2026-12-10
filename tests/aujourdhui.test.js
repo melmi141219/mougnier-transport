@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { demarrer } from './aide.js';
 import { actionsDuJour as toutesLesActions } from '../src/aujourdhui.js';
 import { malus } from '../src/calc.js';
+import { compteClient } from '../src/compte.js';
 import { appliquerSuiviDu11Novembre } from '../scripts/charger-donnees.js';
 
 // Ces tests portent sur les relances de solde, de douane et de retard, et sur les annonces. L'alerte « documents de
@@ -398,6 +399,61 @@ test('commande passée après l’arrivée : la douane payée à la demande du m
   const a = actionsDuJour(s.db, '2027-01-05').filter(x => x.clientId === alice);
   assert.ok(!a.some(x => x.type === 'retard'));
   assert.deepEqual(a.filter(x => x.type === 'a_remettre').map(x => x.vehiculeId), [avante]);
+  await s.fermer();
+});
+
+// Irène : Avante au conteneur TSTU0000001, arrivé le 01/12, prévenue, prix d'achat et transport payés le 05/12 (2 834 000),
+// douane pas encore facturée. Puis une Santa Fe (3 000 000 + 1 600 000) commandée le jour dit, sans conteneur.
+const ireneEtSantaFe = async commandeLe => {
+  const s = await demarrer();
+  const ins = (sql, ...p) => Number(s.db.prepare(sql).run(...p).lastInsertRowid);
+  const irene = ins("INSERT INTO clients (nom, telephone, cree_le) VALUES ('Irène', '077111111', '2026-10-01')");
+  const ct1 = ins("INSERT INTO conteneurs (numero, eta, date_arrivee) VALUES ('TSTU0000001', '2026-12-01', '2026-12-01')");
+  const voiture = (commande, conteneur, modele, achat, transport) => ins(`INSERT INTO vehicules (type, client_id, commande_id, conteneur_id, marque, modele, achat, transport)
+    VALUES ('vente', ?, ?, ?, 'Hyundai', ?, ?, ?)`, irene, commande, conteneur, modele, achat, transport);
+  voiture(ins("INSERT INTO commandes (client_id, mode, cree_le) VALUES (?, 'deux', '2026-11-10')", irene), ct1, 'Avante', 1800000, 800000);
+  ins("INSERT INTO relances (type, client_id, conteneur_id, envoye_le, par) VALUES ('arrivee', ?, ?, '2026-12-01', 'eric')", irene, ct1);
+  verser(s, irene, 2834000, '2026-12-05');
+  voiture(ins("INSERT INTO commandes (client_id, mode, cree_le) VALUES (?, 'deux', ?)", irene, commandeLe), null, 'Santa Fe', 3000000, 1600000);
+  return { s, irene, ct1 };
+};
+const achatPaye = (s, client, jour) => compteClient(s.db, client, jour).lignes.find(l => l.type === 'achat' && l.reste > 0) === undefined;
+
+test('commande passée après l’arrivée d’un autre conteneur, douane pas encore facturée : le prix d’achat demandé et payé est payé', async () => {
+  const { s, irene } = await ireneEtSantaFe('2026-12-15');
+  const relance = toutesLesActions(s.db, '2026-12-18').filter(x => x.clientId === irene);
+  assert.deepEqual(relance.map(x => [x.type, x.montant]), [['relance_achat', 3000000]]);
+  verser(s, irene, 3000000, '2026-12-19');
+  assert.equal(achatPaye(s, irene, '2026-12-19'), true); // avant : 2 014 000 au transport de la Santa Fe, 986 000 à la douane
+  await s.fermer();
+});
+
+test('commande passée après l’arrivée d’un autre conteneur : payer le message d’arrivée de sa voiture la libère, sans retard', async () => {
+  // conteneur de la Santa Fe arrivé le 20/12, douane du 1er pas encore facturée
+  let { s, irene } = await ireneEtSantaFe('2026-12-10');
+  let ct2 = Number(s.db.prepare("INSERT INTO conteneurs (numero, eta, date_arrivee) VALUES ('TSTU0000002', '2026-12-20', '2026-12-20')").run().lastInsertRowid);
+  s.db.prepare("UPDATE vehicules SET conteneur_id = ? WHERE modele = 'Santa Fe'").run(ct2);
+  let arrivee = toutesLesActions(s.db, '2026-12-20').find(x => x.clientId === irene && x.type === 'prevenir_arrivee');
+  // prix d'achat 3 000 000 + transport 5 014 000 − 3 000 000
+  assert.equal(arrivee.montant, 5014000);
+  s.db.prepare("INSERT INTO relances (type, client_id, conteneur_id, envoye_le, par) VALUES ('arrivee', ?, ?, '2026-12-20', 'eric')").run(irene, ct2);
+  verser(s, irene, arrivee.montant, '2026-12-21');
+  assert.ok(!toutesLesActions(s.db, '2027-01-05').some(x => x.clientId === irene && x.type === 'retard'));
+  assert.equal(achatPaye(s, irene, '2027-01-05'), true);
+  await s.fermer();
+
+  // prix d'achat payé le 08/12 ; la Santa Fe arrive le 02/01, la douane du 1er conteneur est facturée le 05/01
+  ({ s, irene } = await ireneEtSantaFe('2026-12-05'));
+  ct2 = Number(s.db.prepare("INSERT INTO conteneurs (numero, eta, date_arrivee) VALUES ('TSTU0000002', '2027-01-02', '2027-01-02')").run().lastInsertRowid);
+  s.db.prepare("UPDATE vehicules SET conteneur_id = ? WHERE modele = 'Santa Fe'").run(ct2);
+  verser(s, irene, 3000000, '2026-12-08');
+  s.db.prepare("UPDATE conteneurs SET date_facture = '2027-01-05' WHERE numero = 'TSTU0000001'").run();
+  arrivee = toutesLesActions(s.db, '2027-01-06').find(x => x.clientId === irene && x.type === 'prevenir_arrivee');
+  assert.equal(arrivee.montant, 2014000); // le transport seul : son prix d'achat est payé
+  assert.ok(!arrivee.message.includes('prix d’achat'));
+  s.db.prepare("INSERT INTO relances (type, client_id, conteneur_id, envoye_le, par) VALUES ('arrivee', ?, ?, '2027-01-06', 'eric')").run(irene, ct2);
+  verser(s, irene, arrivee.montant, '2027-01-07');
+  assert.ok(!toutesLesActions(s.db, '2027-01-20').some(x => x.clientId === irene && x.type === 'retard' && x.conteneurId === ct2));
   await s.fermer();
 });
 

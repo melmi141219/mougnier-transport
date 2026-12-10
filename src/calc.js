@@ -157,18 +157,24 @@ export function echeances({ vehicules, penalites, recu, aujourdhui, delaiJours =
   }
 
   // Tri par date (sans date en dernier), puis par rang, puis par conteneur. Une commande passée après l'arrivée d'un
-  // autre conteneur, ou le jour même, n'y touche pas : son prix d'achat se place juste après le solde et la douane de
-  // ce conteneur, même facturée plus tard. L'ordre des autres lignes ne change pas.
+  // autre conteneur, ou le jour même, n'y touche pas : son prix d'achat se place juste après le solde et la douane datés de
+  // ce conteneur, même facturée plus tard (une douane pas encore facturée ne le repousse pas en fin de compte).
+  // L'ordre des autres lignes ne change pas.
   const cle = l => [l.exigibleLe ?? '￿', RANG[l.type], l.conteneurId ?? Number.MAX_SAFE_INTEGER, 0];
   const comparer = (a, b) => { const i = a.findIndex((x, k) => x !== b[k]); return i < 0 ? 0 : a[i] < b[i] ? -1 : 1; };
   const arrivee = new Map([...parConteneur].map(([id, vs]) => [id, vs[0].conteneur?.date_arrivee ?? null]));
   const cles = new Map(lignes.map(l => [l, cle(l)]));
   for (const a of lignes.filter(l => l.type === 'achat' && l.exigibleLe)) for (const b of lignes) {
     const arriveLe = arrivee.get(b.conteneurId);
-    if ((b.type === 'solde' || b.type === 'douane') && b.conteneurId !== a.conteneurId && arriveLe && arriveLe <= a.exigibleLe) {
+    if ((b.type === 'solde' || b.type === 'douane') && b.exigibleLe && b.conteneurId !== a.conteneurId && arriveLe && arriveLe <= a.exigibleLe) {
       const apres = [...cle(b).slice(0, 3), 1];
       if (comparer(apres, cles.get(a)) > 0) cles.set(a, apres);
     }
+    // jamais au-delà du solde de son propre conteneur : le prix d'achat passe avant le transport de sa commande
+    // (une voiture vendue sur stock, dont le solde est déjà passé, garde sa place à sa date)
+    const borne = [...cle(lignes.find(l => l.type === 'solde' && l.conteneurId === a.conteneurId)).slice(0, 3), -1];
+    const plafond = comparer(cle(a), borne) > 0 ? cle(a) : borne;
+    if (comparer(cles.get(a), plafond) > 0) cles.set(a, plafond);
   }
   lignes.sort((a, b) => comparer(cles.get(a), cles.get(b)));
 

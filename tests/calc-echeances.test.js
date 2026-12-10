@@ -148,6 +148,21 @@ test('commande passée avant l’arrivée : son prix d’achat passe avant le so
     [['achat', 7, 1800000], ['achat', null, 2464000], ['solde', 7, 0], ['douane', 7, 0], ['solde', null, 0], ['douane', null, 0]]);
 });
 
+test('commande passée après l’arrivée d’un autre conteneur : son prix d’achat passe quand même avant le transport de sa voiture', () => {
+  // Avante au conteneur 7, arrivé le 01/12, prix d'achat et transport payés (2 834 000) ; puis 3 000 000 pour la Santa Fe
+  const avante = date_facture => V(1, P(1800000, 800000), 'deux', C(7, { eta: '2026-12-01', date_arrivee: '2026-12-01', date_facture }), '2026-12-01');
+  const ordre = l => l.map(x => [x.type, x.conteneurId, x.paye]);
+  // douane du conteneur 7 pas encore facturée (sans date) : le prix d'achat ne passe pas derrière elle, à la fin du compte
+  let l = echeances({ recu: 2834000 + 3000000, penalites: [], aujourdhui: '2026-12-19', vehicules: [avante(null),
+    V(2, P(3000000, 1600000), 'deux', null, null, null, '2026-12-15')] });
+  assert.deepEqual(ordre(l), [['achat', 7, 1800000], ['solde', 7, 1034000], ['achat', null, 3000000], ['solde', null, 0], ['douane', 7, 0], ['douane', null, 0]]);
+  // Santa Fe commandée le 05/12, au conteneur 8 arrivé le 02/01 ; douane du 7 facturée le 05/01 : le prix d'achat ne passe
+  // pas derrière le transport de la Santa Fe pour suivre cette douane
+  l = echeances({ recu: 2834000 + 3000000, penalites: [], aujourdhui: '2027-01-06', vehicules: [avante('2027-01-05'),
+    V(2, P(3000000, 1600000), 'deux', C(8, { eta: '2027-01-02', date_arrivee: '2027-01-02' }), '2027-01-02', null, '2026-12-05')] });
+  assert.deepEqual(ordre(l), [['achat', 7, 1800000], ['solde', 7, 1034000], ['achat', 8, 3000000], ['solde', 8, 0], ['douane', 7, 0], ['douane', 8, 0]]);
+});
+
 test('lignesJusqua : le prix d’achat d’une voiture vendue après l’arrivée de son conteneur se paie avec ce solde', () => {
   const l = echeances({ recu: 1034000, penalites: [], aujourdhui: '2026-12-20', vehicules: [
     V(1, P(1800000, 800000), 'deux', C(7, { eta: '2026-12-01', date_arrivee: '2026-12-01' }), '2026-12-01', null, '2026-12-15')] });

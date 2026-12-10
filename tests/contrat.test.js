@@ -373,6 +373,31 @@ test('deux contrats ne quittancent jamais deux fois le même argent', async () =
   await s.fermer();
 });
 
+test('commande passée après l’arrivée d’un autre conteneur, douane pas encore facturée : le prix d’achat versé est l’acompte', async () => {
+  const s = await demarrer();
+  await s.post('/clients', { nom: 'Irène' }, s.collab);
+  const irene = idClient(s, 'Irène');
+  const commander = async (modele, achat, transport) => {
+    await s.post(`/clients/${irene}/commandes`, { mode: 'deux' }, s.collab);
+    const cmd = s.db.prepare('SELECT MAX(id) id FROM commandes').get().id;
+    await s.post('/vehicules', { type: 'vente', commande_id: cmd, marque: 'Hyundai', modele, achat, transport }, s.collab);
+    return cmd;
+  };
+  const ct = Number(s.db.prepare("INSERT INTO conteneurs (numero, eta, date_arrivee) VALUES ('TSTU0000001', '2026-12-01', '2026-12-01')").run().lastInsertRowid);
+  await commander('Avante', '1 800 000', '800 000');
+  s.db.prepare("UPDATE vehicules SET conteneur_id = ? WHERE modele = 'Avante'").run(ct);
+  await s.post(`/clients/${irene}/mouvements`, { sens: 'entree', montant: '2 834 000', date: '2026-12-05', mode: 'especes' }, s.collab);
+  s.aujourdhui = '2026-12-15';
+  const c2 = await commander('Santa Fe', '3 000 000', '1 600 000');
+  await s.post(`/clients/${irene}/mouvements`, { sens: 'entree', montant: '3 000 000', date: '2026-12-18', mode: 'especes' }, s.collab);
+  s.aujourdhui = '2026-12-19';
+  const r = await s.post(`/commandes/${c2}/contrat`, {}, s.collab);
+  assert.equal(r.status, 302);
+  // avant : acompte 2 014 000, « Reste du prix d’achat » 3 000 000, transport 0
+  assert.deepEqual(echeancier(dernierContrat(s)), [['acompte', null, 3000000], ['solde', null, 2014000], ['douane', null, 2530000]]);
+  await s.fermer();
+});
+
 test('contrat papier puis nouvelle commande : l’argent que couvre le contrat papier n’est pas quittancé une 2e fois', async () => {
   const s = await demarrer({ donnees: true });
   const lucien = idClient(s, 'Lucien');
