@@ -156,15 +156,21 @@ export function echeances({ vehicules, penalites, recu, aujourdhui, delaiJours =
       exigibleLe: p.date, relanceDes: null, enRetardDepuis: null });
   }
 
-  lignes.sort((a, b) => {
-    if (a.exigibleLe !== b.exigibleLe) {
-      if (a.exigibleLe === null) return 1;
-      if (b.exigibleLe === null) return -1;
-      return a.exigibleLe < b.exigibleLe ? -1 : 1;
+  // Tri par date (sans date en dernier), puis par rang, puis par conteneur. Une commande passée après l'arrivée d'un
+  // autre conteneur, ou le jour même, n'y touche pas : son prix d'achat se place juste après le solde et la douane de
+  // ce conteneur, même facturée plus tard. L'ordre des autres lignes ne change pas.
+  const cle = l => [l.exigibleLe ?? '￿', RANG[l.type], l.conteneurId ?? Number.MAX_SAFE_INTEGER, 0];
+  const comparer = (a, b) => { const i = a.findIndex((x, k) => x !== b[k]); return i < 0 ? 0 : a[i] < b[i] ? -1 : 1; };
+  const arrivee = new Map([...parConteneur].map(([id, vs]) => [id, vs[0].conteneur?.date_arrivee ?? null]));
+  const cles = new Map(lignes.map(l => [l, cle(l)]));
+  for (const a of lignes.filter(l => l.type === 'achat' && l.exigibleLe)) for (const b of lignes) {
+    const arriveLe = arrivee.get(b.conteneurId);
+    if ((b.type === 'solde' || b.type === 'douane') && b.conteneurId !== a.conteneurId && arriveLe && arriveLe <= a.exigibleLe) {
+      const apres = [...cle(b).slice(0, 3), 1];
+      if (comparer(apres, cles.get(a)) > 0) cles.set(a, apres);
     }
-    if (a.type !== b.type) return RANG[a.type] - RANG[b.type];
-    return (a.conteneurId ?? Number.MAX_SAFE_INTEGER) - (b.conteneurId ?? Number.MAX_SAFE_INTEGER);
-  });
+  }
+  lignes.sort((a, b) => comparer(cles.get(a), cles.get(b)));
 
   let disponible = Math.max(0, recu);
   for (const l of lignes) {

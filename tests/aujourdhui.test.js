@@ -322,3 +322,32 @@ test('à remettre : le prix d’achat d’une voiture commandée avant l’arriv
   assert.match(await r.text(), /Il reste 2 000 000 F à payer/);
   await s.fermer();
 });
+
+test('commande passée après l’arrivée : la douane payée à la demande du message reste payée, sans retard ni malus', async () => {
+  const { s, ct, id, conteneur } = await prep();
+  const alice = id('Alice');
+  const avante = s.db.prepare("SELECT id FROM vehicules WHERE client_id = ? AND modele = 'Avante'").get(alice).id;
+  s.db.prepare('UPDATE vehicules SET conteneur_id = ? WHERE id = ?').run(ct, avante);
+  await s.post(`/commandes/${commande(s, alice)}/contrat`, {}, s.collab);
+  conteneur({ eta: '2026-12-10', date_arrivee: '2026-12-10' });
+  s.aujourdhui = '2026-12-10';
+  await s.post('/relances', { type: 'arrivee', client_id: alice, conteneur_id: ct }, s.collab);
+  verser(s, alice, 710000 + 1034000, '2026-12-12'); // prix d'achat de la Santa Fe et transport de l'Avante
+  // une nouvelle commande le 15/12, après l'arrivée ; la facture du transitaire est datée du 20/12
+  const cmd = Number(s.db.prepare("INSERT INTO commandes (client_id, mode, cree_le) VALUES (?, 'deux', '2026-12-15')").run(alice).lastInsertRowid);
+  s.db.prepare(`INSERT INTO vehicules (type, client_id, commande_id, marque, modele, achat, transport)
+    VALUES ('vente', ?, ?, 'Kia', 'Morning', 1000000, 500000)`).run(alice, cmd);
+  conteneur({ date_facture: '2026-12-20' });
+  s.db.prepare("UPDATE vehicules SET statut = 'dedouanee' WHERE id = ?").run(avante);
+  const douane = actionsDuJour(s.db, '2026-12-20').filter(x => x.clientId === alice && x.type === 'douane');
+  assert.deepEqual(douane.map(x => x.montant), [1430000]);
+  s.aujourdhui = '2026-12-20';
+  await s.post('/relances', { type: 'douane', client_id: alice, conteneur_id: ct }, s.collab);
+  verser(s, alice, douane[0].montant, '2026-12-21');
+  const lignes = (await import('../src/compte.js')).compteClient(s.db, alice, '2027-01-05').lignes.filter(l => l.conteneurId === ct);
+  assert.deepEqual(lignes.map(l => [l.type, l.reste, l.etat, l.malus]), [['achat', 0, 'payee', 0], ['solde', 0, 'payee', 0], ['douane', 0, 'payee', 0]]);
+  const a = actionsDuJour(s.db, '2027-01-05').filter(x => x.clientId === alice);
+  assert.ok(!a.some(x => x.type === 'retard'));
+  assert.deepEqual(a.filter(x => x.type === 'a_remettre').map(x => x.vehiculeId), [avante]);
+  await s.fermer();
+});

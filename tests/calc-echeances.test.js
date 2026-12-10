@@ -107,8 +107,9 @@ test('le prix d’achat d’une commande plus récente passe avant le solde d’
 });
 
 test('à la même date : la pénalité, puis le prix d’achat, puis le solde', () => {
+  // conteneur attendu ce jour-là, pas encore arrivé : une commande du jour de l'arrivée ne touche pas au conteneur (plus bas)
   const l = echeances({ recu: 1000000, aujourdhui: '2026-12-10', penalites: [{ id: 1, montant: 50000, date: '2026-12-10' }], vehicules: [
-    V(1, P(1800000, 800000), 'deux', C(7, { eta: '2026-12-10', date_arrivee: '2026-12-10' }), null, null, '2026-12-10')] });
+    V(1, P(1800000, 800000), 'deux', C(7, { eta: '2026-12-10' }), null, null, '2026-12-10')] });
   // douane sans facture : triée en dernier
   assert.deepEqual(l.map(x => [x.type, x.paye]), [['penalite', 50000], ['achat', 950000], ['solde', 0], ['douane', 0]]);
 });
@@ -120,6 +121,30 @@ test('commande postérieure à l’arrivée : le conteneur déjà payé reste pa
   const s7 = l.find(x => x.type === 'solde' && x.conteneurId === 7);
   assert.deepEqual([s7.etat, s7.malus], ['payee', 0]);
   assert.equal(l.find(x => x.type === 'achat' && x.vehiculeIds[0] === 2).reste, 4000000);
+});
+
+// Avante (commande du 01/11) au conteneur 7, arrivé le 01/12 ; transport et douane payés d'avance (2 834 000 + 1 430 000).
+// Santa Fe commandée ensuite, sans conteneur ; la facture du transitaire arrive le 20/12.
+const avanteEtSantaFe = commande2 => echeances({ recu: 2834000 + 1430000, penalites: [], aujourdhui: '2027-01-05', vehicules: [
+  V(1, P(1800000, 800000), 'deux', C(7, { eta: '2026-12-01', date_arrivee: '2026-12-01', date_facture: '2026-12-20' }), '2026-12-01', '2026-12-20'),
+  V(2, P(3000000, 1600000), 'deux', null, null, null, commande2)] });
+
+test('commande passée après l’arrivée, douane facturée plus tard et déjà payée : elle reste payée, sans retard ni malus', () => {
+  for (const commande2 of ['2026-12-15', '2026-12-01']) { // le jour même de l'arrivée compte aussi
+    const l = avanteEtSantaFe(commande2);
+    assert.deepEqual(l.filter(x => x.conteneurId === 7).map(x => [x.type, x.reste, x.etat, x.malus]),
+      [['achat', 0, 'payee', 0], ['solde', 0, 'payee', 0], ['douane', 0, 'payee', 0]], commande2);
+    // le prix d'achat de la Santa Fe vient après le conteneur 7, sans rien lui prendre
+    assert.deepEqual(l.map(x => [x.type, x.conteneurId]),
+      [['achat', 7], ['solde', 7], ['douane', 7], ['achat', null], ['solde', null], ['douane', null]], commande2);
+    assert.equal(l.find(x => x.type === 'achat' && x.conteneurId === null).reste, 3000000);
+  }
+});
+
+test('commande passée avant l’arrivée : son prix d’achat passe avant le solde du conteneur, comme avant', () => {
+  const l = avanteEtSantaFe('2026-11-25');
+  assert.deepEqual(l.map(x => [x.type, x.conteneurId, x.paye]),
+    [['achat', 7, 1800000], ['achat', null, 2464000], ['solde', 7, 0], ['douane', 7, 0], ['solde', null, 0], ['douane', null, 0]]);
 });
 
 test('resteAchatAvant : le prix d’achat d’une voiture vendue après l’arrivée de son conteneur se paie avec ce solde', () => {
