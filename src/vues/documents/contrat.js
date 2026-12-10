@@ -32,6 +32,7 @@ export function rendreContrat(d, doc) {
   const leVehicule = pluriel ? 'des véhicules' : 'du véhicule';
   const detaille = d.vehicules.some(v => !v.forfait);
   const ristourne = d.echeancier.find(x => x.type === 'ristourne');
+  const aPayer = d.echeancier.filter(x => x.type !== 'acompte' && x.type !== 'ristourne' && x.montant > 0);
 
   return feuille({
     doc, donnees: d,
@@ -69,8 +70,9 @@ export function rendreContrat(d, doc) {
           Le Vendeur reconnaît l’avoir reçue et en donne quittance par le présent acte.`
         : 'Aucun acompte n’a été versé à la date du présent acte.'}</p>
       ${ristourne ? html`<p>Le Vendeur a accordé à l’Acquéreur une ristourne de ${somme(ristourne.montant)} sur la douane ; elle vient en déduction des sommes à payer.</p>` : ''}
-      <p>${d.acompte > 0 || ristourne ? 'Le reste du prix' : 'Le prix'} est payable comme suit :</p>
-      <ul>${d.echeancier.filter(x => x.type !== 'acompte' && x.type !== 'ristourne').map(x => html`<li>${x.libelle} : ${somme(x.montant)}, ${minuscule(x.moment)}.</li>`)}</ul>
+      ${aPayer.length ? html`<p>${d.acompte > 0 || ristourne ? 'Le reste du prix' : 'Le prix'} est payable comme suit :</p>
+      <ul>${aPayer.map(x => html`<li>${x.libelle} : ${somme(x.montant)}, ${minuscule(x.moment)}.</li>`)}</ul>`
+        : html`<p>Le prix est entièrement payé à la signature du présent acte.</p>`}
       <p>Les versements de l’Acquéreur règlent d’abord le prix d’achat ${pluriel ? 'des véhicules, puis leur transport' : 'du véhicule, puis son transport'}, puis la douane, dans l’ordre des échéances.
         Tout paiement donne lieu à un reçu signé du Vendeur.</p>
       <p>Ce prix est forfaitaire et comprend l’achat ${leVehicule}, ${pluriel ? 'leur transport jusqu’à Libreville et leur dédouanement' : 'son transport jusqu’à Libreville et son dédouanement'}.${detaille ? ' Il se décompose comme suit :' : ''}</p>

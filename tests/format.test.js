@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fcfa, parseMontant, enLettres, ajouterJours, joursEntre, dateFr } from '../src/format.js';
+import { fcfa, parseMontant, enLettres, enFrancs, ajouterJours, joursEntre, dateFr } from '../src/format.js';
 
 test('fcfa', () => {
   assert.equal(fcfa(5450000), '5 450 000 F');
@@ -32,6 +32,13 @@ test('enLettres', () => {
   assert.equal(enLettres(201), 'deux cent un');
   assert.equal(enLettres(1000), 'mille');
   assert.equal(enLettres(0), 'zéro');
+});
+
+test('enFrancs : « de » devant un nombre rond de millions, « franc » au singulier pour zéro et un', () => {
+  assert.equal(enFrancs(2000000), 'deux millions de francs CFA');
+  assert.equal(enFrancs(3600000), 'trois millions six cent mille francs CFA');
+  assert.equal(enFrancs(0), 'zéro franc CFA');
+  assert.equal(enFrancs(1), 'un franc CFA');
 });
 
 test('dates', () => {

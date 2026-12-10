@@ -381,3 +381,28 @@ test('contrat papier puis nouvelle commande : l’argent que couvre le contrat p
   assert.equal(d.echeancier.reduce((t, x) => t + x.montant, 0), d.total);
   await s.fermer();
 });
+
+test('« payable comme suit » ne liste pas de ligne à 0 ; tout payé, le contrat le dit en une phrase', async () => {
+  let s = await demarrer({ donnees: true });
+  // K5 payable en entier à la commande : son solde vaut 0, il reste dans le tableau (dernière ligne de solde), pas dans la liste
+  s.db.prepare("UPDATE vehicules SET a_la_commande = 5500000 WHERE modele = 'K5'").run();
+  let { texte } = await emettre(s, 'Fabrice');
+  assert.deepEqual(echeancier(dernierContrat(s)), [['acompte', null, 2000000], ['achat', null, 3500000], ['solde', 'TSTU0000003', 0]]);
+  assert.ok(texte.includes('<li>Montant payable à la commande : <span class="montant">3 500 000 F CFA</span>'));
+  assert.ok(!texte.includes('Solde — conteneur TSTU0000003 : '));
+  assert.ok(!texte.includes('zéro'));
+  await s.fermer();
+
+  s = await demarrer();
+  await s.post('/clients', { nom: 'Paul' }, s.collab);
+  await s.post(`/clients/${idClient(s, 'Paul')}/commandes`, { mode: 'unique' }, s.collab);
+  await s.post('/vehicules', { type: 'vente', commande_id: commandeDe(s, 'Paul'), marque: 'Kia', modele: 'Morning', forfait: '1 000 000' }, s.collab);
+  await s.post(`/clients/${idClient(s, 'Paul')}/mouvements`, { sens: 'entree', montant: '1 000 000', date: '2026-11-10', mode: 'especes' }, s.collab);
+  ({ texte } = await emettre(s, 'Paul'));
+  assert.deepEqual(echeancier(dernierContrat(s)), [['acompte', null, 1000000], ['solde', null, 0]]);
+  assert.ok(texte.includes('<p>Le prix est entièrement payé à la signature du présent acte.</p>'));
+  assert.ok(!texte.includes('payable comme suit'));
+  assert.ok(!texte.includes('<ul>'));
+  assert.ok(!texte.includes('zéro'));
+  await s.fermer();
+});

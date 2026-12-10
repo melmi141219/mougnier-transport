@@ -51,9 +51,9 @@ export function enLettres(n) {
   return parties.join(' ');
 }
 
-// « deux millions de francs CFA », mais « trois millions six cent mille francs CFA ».
+// « deux millions de francs CFA », mais « trois millions six cent mille francs CFA » ; « zéro franc CFA ».
 export function enFrancs(n) {
-  return `${enLettres(n)} ${n > 0 && n % 1e6 === 0 ? 'de ' : ''}francs CFA`;
+  return `${enLettres(n)} ${n > 0 && n % 1e6 === 0 ? 'de ' : ''}franc${n > 1 ? 's' : ''} CFA`;
 }
 
 const enUTC = iso => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));
