@@ -213,8 +213,11 @@ test('prix d’achat : relance 3 jours après la commande, puis 7 jours après l
   s.aujourdhui = '2026-11-13';
   const page = await (await s.get('/', s.collab)).text();
   assert.match(page, /Prix d’achat à encaisser \(4\)/);
-  assert.match(page, /name="conteneur_id" value="">\s*<input type="hidden" name="ligne" value="achat">/);
-  assert.equal((await s.post('/relances', { type: 'solde', client_id: id('Brigitte'), conteneur_id: '', ligne: 'achat' }, s.collab)).status, 302);
+  // « Marquer comme envoyé » : les champs du formulaire de la carte de Brigitte, renvoyés tels quels
+  const carte = page.split('<section class="carte">').find(c => c.includes('Brigitte — prix d’achat à régler'));
+  const champs = Object.fromEntries([...carte.matchAll(/<input type="hidden" name="(\w+)" value="([^"]*)">/g)].map(m => [m[1], m[2]]));
+  assert.deepEqual(champs, { type: 'solde', client_id: String(id('Brigitte')), conteneur_id: '', ligne: 'achat' });
+  assert.equal((await s.post('/relances', champs, s.collab)).status, 302);
   assert.deepEqual({ ...s.db.prepare('SELECT type, conteneur_id, ligne, envoye_le FROM relances').get() },
     { type: 'solde', conteneur_id: null, ligne: 'achat', envoye_le: '2026-11-13' });
   const deBrigitte = jour => relancesAchat(s.db, jour).filter(x => x.clientId === id('Brigitte')).length;
