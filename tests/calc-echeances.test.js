@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { prixVehicule, echeances, malus, resteJusqua, resteAchatAvant } from '../src/calc.js';
+import { prixVehicule, echeances, malus, resteJusqua, lignesJusqua } from '../src/calc.js';
 
 const P = (achat, transport, extra = {}) => prixVehicule({ achat, transport, arrondi: 0, ...extra });
 const C = (id, extra = {}) => ({ id, eta: null, date_arrivee: null, date_facture: null, ...extra });
@@ -93,7 +93,8 @@ test('prix d’achat d’abord : 2 voitures, 2 conteneurs, une commande', () => 
   assert.equal(l.reduce((s, x) => s + x.montant, 0), 2834000 + 1430000 + 5014000 + 2530000); // total inchangé
   assert.equal(l.reduce((s, x) => s + x.reste, 0), 11808000 - 4000000);
   assert.equal(resteJusqua(l, 3), 800000 + 1034000 + 1430000);   // prix d'achat de l'autre voiture + solde et douane du ct 3
-  assert.deepEqual(resteAchatAvant(l, s3), { montant: 800000, vehiculeIds: [2] }); // l'achat déjà payé n'est pas cité
+  // pour régler le solde du ct 3 : le prix d'achat encore dû de l'autre voiture, puis ce solde
+  assert.deepEqual(lignesJusqua(l, s3).filter(x => x.reste > 0).map(x => [x.type, x.vehiculeIds, x.reste]), [['achat', [2], 800000], ['solde', [1], 1034000]]);
 });
 
 test('le prix d’achat d’une commande plus récente passe avant le solde d’une commande plus ancienne', () => {
@@ -147,12 +148,13 @@ test('commande passée avant l’arrivée : son prix d’achat passe avant le so
     [['achat', 7, 1800000], ['achat', null, 2464000], ['solde', 7, 0], ['douane', 7, 0], ['solde', null, 0], ['douane', null, 0]]);
 });
 
-test('resteAchatAvant : le prix d’achat d’une voiture vendue après l’arrivée de son conteneur se paie avec ce solde', () => {
+test('lignesJusqua : le prix d’achat d’une voiture vendue après l’arrivée de son conteneur se paie avec ce solde', () => {
   const l = echeances({ recu: 1034000, penalites: [], aujourdhui: '2026-12-20', vehicules: [
     V(1, P(1800000, 800000), 'deux', C(7, { eta: '2026-12-01', date_arrivee: '2026-12-01' }), '2026-12-01', null, '2026-12-15')] });
   const s7 = l.find(x => x.type === 'solde');
   assert.deepEqual([s7.reste, s7.achatReste, s7.etat], [0, 1800000, 'en_retard']); // l'achat est placé après le solde
-  assert.deepEqual(resteAchatAvant(l, s7), { montant: 1800000, vehiculeIds: [1] }); // sinon la relance de retard dirait « 0 F »
+  // sinon la relance de retard dirait « 0 F »
+  assert.deepEqual(lignesJusqua(l, s7).filter(x => x.reste > 0).map(x => [x.type, x.vehiculeIds, x.reste]), [['achat', [1], 1800000]]);
 });
 
 test('forfait entièrement à la commande : le solde à 0 passe en retard avec le prix d’achat', () => {
@@ -182,9 +184,9 @@ test('verrou_achat : le prix d’achat verrouillé avec le contrat ne suit plus 
   assert.equal(prixVehicule({ achat: 3500000, transport: 800000, arrondi: 0, verrou_hors_douane: 4469000, verrou_douane: 2255000, verrou_achat: 3300000 }).aLaCommande, 3300000);
 });
 
-test('resteAchatAvant refuse une ligne qui n’est pas dans le compte, au lieu de rendre un faux montant', () => {
+test('lignesJusqua refuse une ligne qui n’est pas dans le compte, au lieu de rendre un faux montant', () => {
   const l = echeances({ recu: 0, penalites: [], aujourdhui: '2026-12-09', vehicules: [V(1, P(1800000, 800000), 'deux', C(3, { eta: '2027-01-04' }))] });
-  assert.throws(() => resteAchatAvant(l, { ...l.find(x => x.type === 'solde') }), /pas dans le compte/);
+  assert.throws(() => lignesJusqua(l, { ...l.find(x => x.type === 'solde') }), /pas dans le compte/);
 });
 
 test('un prix hors douane négatif ne rend jamais négative la part due à la commande, et les lignes font le total', () => {

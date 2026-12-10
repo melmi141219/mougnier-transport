@@ -6,14 +6,18 @@ import { libelleVoiture } from './libelles.js';
 const leurs = vehicules => vehicules.length > 1 ? `vos véhicules (${vehicules.join(', ')})` : `votre véhicule (${vehicules[0]})`;
 const majuscule = texte => texte[0].toUpperCase() + texte.slice(1);
 
-// achats : les prix d'achat encore dus compris dans le montant, [{ voiture, forfait, reste }] ; l'argent versé va d'abord à eux.
-// Pour un forfait, c'est le montant dû à la commande.
+// achats : ce que le montant comprend en plus de ce conteneur, que l'argent versé paie avant lui : les prix d'achat encore
+// dus, [{ voiture, forfait, reste }] (pour un forfait, le montant dû à la commande), et ce qui reste dû pour un conteneur
+// plus ancien, solde ou douane, [{ voiture, conteneur, reste }] (conteneur : son numéro).
 const lesAchats = achats => {
   const part = (liste, quoi) => liste.length
     ? `${fcfa(liste.reduce((s, a) => s + a.reste, 0))} ${quoi} (${liste.map(a => a.voiture).join(', ')})` : '';
-  return [part(achats.filter(a => !a.forfait), 'de prix d’achat'), part(achats.filter(a => a.forfait), 'dus à la commande')].filter(Boolean).join(' et ');
+  const prix = achats.filter(a => !a.conteneur);
+  const maintenant = [part(prix.filter(a => !a.forfait), 'de prix d’achat'), part(prix.filter(a => a.forfait), 'dus à la commande')].filter(Boolean).join(' et ');
+  return [maintenant && `${maintenant} à régler dès maintenant`,
+    ...achats.filter(a => a.conteneur).map(a => `${fcfa(a.reste)} encore dus pour ${a.voiture} (conteneur ${a.conteneur})`)].filter(Boolean).join(' et ');
 };
-const dontAchats = achats => achats.length ? `, dont ${lesAchats(achats)} à régler dès maintenant` : '';
+const dontAchats = achats => achats.length ? `, dont ${lesAchats(achats)}` : '';
 
 // douaneComprise : le client paie tout en une fois (forfait ou prix unique), le solde contient déjà la douane.
 export function msgSolde({ nom, vehicules, navire, eta, montant, achats = [], douaneAPrevoir, douaneComprise = false }) {
@@ -38,13 +42,14 @@ export function msgDouane({ nom, vehicules, montant, adresse }) {
     + (vehicules.length > 1 ? ' Les véhicules vous sont remis dès réception.' : ' Le véhicule vous est remis dès réception.');
 }
 
-// montant : la somme en retard, base du malus ; achats : les prix d'achat d'autres voitures, dus sans être en retard.
+// montant : la somme en retard ; achats : ce que l'argent versé paie avant elle, prix d'achat d'autres voitures
+// dus sans être en retard et reste d'un conteneur plus ancien.
 export function msgRetard({ nom, montant, depuis, malus, achats = [] }) {
   // Le malus n'est cité que s'il est prévu par le contrat du client (malus > 0).
   const total = montant + achats.reduce((s, a) => s + a.reste, 0);
   return `Bonjour ${nom}, sauf erreur de notre part, `
     + (achats.length ? `${fcfa(total)} restent à régler : ${fcfa(montant)} en retard depuis le ${dateFr(depuis)}, et ${lesAchats(achats)}`
-      + ' à régler dès maintenant, que vos versements règlent en premier.' : `${fcfa(montant)} restent à régler depuis le ${dateFr(depuis)}.`)
+      + ', que vos versements règlent en premier.' : `${fcfa(montant)} restent à régler depuis le ${dateFr(depuis)}.`)
     + (malus > 0 ? ` Comme prévu à l'article 5 du contrat, un malus de 0,5 % par jour s'applique : ${fcfa(malus)} à ce jour.` : '')
     + ' Merci de régulariser rapidement.';
 }

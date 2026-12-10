@@ -92,20 +92,19 @@ const RANG = { penalite: 0, achat: 1, solde: 2, douane: 3 };
 const somme = (liste, f) => liste.reduce((s, x) => s + f(x), 0);
 const plusAncienne = dates => dates.filter(Boolean).sort()[0] ?? null;
 
-// Ce qu'il faut payer pour libérer un conteneur : tout ce qui passe avant sa dernière ligne, elle comprise, hors pénalités.
-export function resteJusqua(lignes, conteneurId) {
-  const fin = lignes.findLastIndex(l => l.type !== 'penalite' && l.conteneurId === conteneurId);
-  return somme(lignes.slice(0, fin + 1).filter(l => l.type !== 'penalite'), l => l.reste);
-}
-
-// Prix d'achat encore dus à payer pour régler cette ligne : ceux placés avant elle, tous conteneurs (l'argent versé
-// va d'abord à eux), et ceux des voitures de son conteneur même placés après (voiture vendue après l'arrivée).
-export function resteAchatAvant(lignes, ligne) {
+// Lignes que l'argent versé paie pour régler `ligne` : celles placées jusqu'à elle comprise, hors pénalités, et les prix
+// d'achat des voitures de son conteneur placés après elle (voiture vendue après l'arrivée).
+export function lignesJusqua(lignes, ligne) {
   const i = lignes.indexOf(ligne);
   if (i < 0) throw new Error('cette ligne n’est pas dans le compte');
-  const avant = lignes.filter((l, j) => l.type === 'achat' && l.reste > 0
-    && (j < i || (l.conteneurId !== null && l.conteneurId === ligne.conteneurId)));
-  return { montant: somme(avant, l => l.reste), vehiculeIds: avant.flatMap(l => l.vehiculeIds) };
+  return lignes.filter((l, j) => l.type !== 'penalite'
+    && (j <= i || (l.type === 'achat' && l.conteneurId !== null && l.conteneurId === ligne.conteneurId)));
+}
+
+// Ce qu'il faut payer pour libérer un conteneur : tout ce qui passe avant sa dernière ligne, elle comprise, hors pénalités.
+export function resteJusqua(lignes, conteneurId) {
+  const fin = lignes.findLast(l => l.type !== 'penalite' && l.conteneurId === conteneurId);
+  return fin ? somme(lignesJusqua(lignes, fin), l => l.reste) : 0;
 }
 
 // Ce qu'un client doit, échéance par échéance, pour ses voitures vendues.

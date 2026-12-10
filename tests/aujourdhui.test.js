@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { demarrer } from './aide.js';
 import { actionsDuJour as toutesLesActions } from '../src/aujourdhui.js';
 import { malus } from '../src/calc.js';
+import { appliquerSuiviDu11Novembre } from '../scripts/charger-donnees.js';
 
 // Ces tests portent sur les relances de solde, de douane et de retard, et sur les annonces. L'alerte « documents de
 // transport manquants » a ses propres tests (tests/partenaires-soldes.test.js), la relance du prix d'achat les siens, plus bas.
@@ -183,6 +184,22 @@ const verser = (s, clientId, montant, date) => s.db.prepare(`INSERT INTO mouveme
   VALUES (?, 'entree', ?, ?, 'especes', 'eric', ?)`).run(clientId, montant, date, date);
 const relancesAchat = (db, jour) => toutesLesActions(db, jour).filter(a => a.type === 'relance_achat');
 
+// Le client paie exactement ce que demandent ses messages du jour, dans l'ordre, jusqu'à chacun d'eux compris :
+// le solde du conteneur de ce message est alors payé. Chaque versement est annulé avant le suivant.
+const payerLesMessages = async (s, clientId, jour) => {
+  const { compteClient } = await import('../src/compte.js');
+  const messages = toutesLesActions(s.db, jour).filter(x => x.clientId === clientId && ['relance_solde', 'prevenir_arrivee'].includes(x.type));
+  let cumul = 0;
+  for (const a of messages) {
+    cumul += a.montant;
+    const m = verser(s, clientId, cumul, jour);
+    const solde = compteClient(s.db, clientId, jour).lignes.find(l => l.type === 'solde' && l.conteneurId === a.conteneurId);
+    assert.deepEqual([solde.reste, solde.achatReste, solde.etat], [0, 0, 'payee'], `${jour}, ${a.montant} F pour le conteneur ${a.conteneurId}`);
+    s.db.prepare('UPDATE mouvements SET annule = 1 WHERE id = ?').run(m.lastInsertRowid);
+  }
+  return messages;
+};
+
 test('prix d’achat : relance 3 jours après la commande, puis 7 jours après le dernier envoi', async () => {
   const { s, id } = await prep();
   // commandes du 10/11, aucun conteneur daté : seuls les prix d'achat sont dus
@@ -241,7 +258,7 @@ test('forfait payable en entier à la commande, rien versé : relance, arrivée 
   await s.fermer();
 });
 
-test('deux relances le même jour : le prix d’achat n’est demandé qu’une fois, dans le message du conteneur de sa voiture', async () => {
+test('deux relances le même jour : le prix d’achat n’est demandé qu’une fois, dans le premier message, et jamais « 0 F »', async () => {
   const { s, ct, id, conteneur } = await prep();
   const fabrice = id('Fabrice');
   // K5 (KOREA, attendu le 10/12) au forfait payable en entier à la commande, son solde est à 0 ; une 2e voiture au forfait
@@ -253,10 +270,17 @@ test('deux relances le même jour : le prix d’achat n’est demandé qu’une 
   s.db.prepare(`INSERT INTO vehicules (type, client_id, commande_id, conteneur_id, marque, modele, forfait)
     VALUES ('vente', ?, ?, ?, 'Kia', 'Morning', 1000000)`).run(fabrice, commande(s, fabrice), ct1);
   conteneur({ eta: '2026-12-10' });
-  const a = actionsDuJour(s.db, '2026-12-01').filter(x => x.clientId === fabrice);
-  assert.deepEqual(a.map(x => [x.type, x.conteneurId, x.montant]), [['relance_solde', ct1, 1000000], ['relance_solde', ct, 5500000]]);
-  assert.match(a[0].message, /Merci de régler le solde de 1 000 000 F avant cette date\./);
-  assert.match(a[1].message, /Merci de régler 5 500 000 F avant cette date, dont 5 500 000 F dus à la commande \(Kia K5 2017\) à régler dès maintenant\./);
+  // Le message du conteneur 1 demande le K5, puis son propre solde : 6 500 000. Celui de KOREA n'aurait plus rien
+  // à demander (son solde est à 0) : pas de message ce jour-là.
+  const a = await payerLesMessages(s, fabrice, '2026-12-01');
+  assert.deepEqual(a.map(x => [x.type, x.conteneurId, x.montant]), [['relance_solde', ct1, 6500000]]);
+  assert.match(a[0].message, /Merci de régler 6 500 000 F avant cette date, dont 5 500 000 F dus à la commande \(Kia K5 2017\) à régler dès maintenant\./);
+  // le lendemain, sans versement, la relance de KOREA redemande ce qui reste dû pour le libérer
+  s.aujourdhui = '2026-12-01';
+  await s.post('/relances', { type: 'solde', client_id: fabrice, conteneur_id: ct1 }, s.collab);
+  const b = await payerLesMessages(s, fabrice, '2026-12-02');
+  assert.deepEqual(b.map(x => [x.type, x.conteneurId, x.montant]), [['relance_solde', ct, 6500000]]);
+  assert.match(b[0].message, /Merci de régler 6 500 000 F avant cette date, dont 5 500 000 F dus à la commande \(Kia K5 2017\) à régler dès maintenant et 1 000 000 F encore dus pour Kia Morning \(conteneur TSTU0000001\)\./);
   await s.fermer();
 });
 
@@ -349,5 +373,62 @@ test('commande passée après l’arrivée : la douane payée à la demande du m
   const a = actionsDuJour(s.db, '2027-01-05').filter(x => x.clientId === alice);
   assert.ok(!a.some(x => x.type === 'retard'));
   assert.deepEqual(a.filter(x => x.type === 'a_remettre').map(x => x.vehiculeId), [avante]);
+  await s.fermer();
+});
+
+test('deux relances le même jour : chacune demande sa tranche, dans l’ordre de l’argent, et la payer libère son conteneur', async () => {
+  const { s, ct, id, conteneur } = await prep();
+  const fabrice = id('Fabrice');
+  // K5 (KOREA, attendu le 10/12) au forfait, 2 000 000 dus à la commande ; une Kia Morning au forfait dans TSTU0000001,
+  // attendu le 05/12 ; rien de versé. L'argent paie le prix d'achat du K5, puis le conteneur 1, puis KOREA.
+  s.db.prepare("UPDATE vehicules SET a_la_commande = 2000000 WHERE modele = 'K5'").run();
+  s.db.prepare('UPDATE mouvements SET annule = 1 WHERE client_id = ?').run(fabrice);
+  const ct1 = s.db.prepare("SELECT id FROM conteneurs WHERE numero = 'TSTU0000001'").get().id;
+  s.db.prepare("UPDATE conteneurs SET eta = '2026-12-05' WHERE id = ?").run(ct1);
+  s.db.prepare(`INSERT INTO vehicules (type, client_id, commande_id, conteneur_id, marque, modele, forfait)
+    VALUES ('vente', ?, ?, ?, 'Kia', 'Morning', 1000000)`).run(fabrice, commande(s, fabrice), ct1);
+  conteneur({ eta: '2026-12-10' });
+  const a = await payerLesMessages(s, fabrice, '2026-12-01');
+  assert.deepEqual(a.map(x => [x.type, x.conteneurId, x.montant]), [['relance_solde', ct1, 3000000], ['relance_solde', ct, 3500000]]);
+  assert.match(a[0].message, /Merci de régler 3 000 000 F avant cette date, dont 2 000 000 F dus à la commande \(Kia K5 2017\) à régler dès maintenant\./);
+  assert.match(a[1].message, /Merci de régler le solde de 3 500 000 F avant cette date\./);
+  await s.fermer();
+});
+
+test('un message déjà envoyé dans la journée : le suivant ne redemande pas ce qu’il demandait', async () => {
+  const { s, id } = await prep();
+  appliquerSuiviDu11Novembre(s.db, { date: '2026-11-11' });
+  const carole = id('Carole Mba');
+  const ct2 = s.db.prepare("SELECT id FROM conteneurs WHERE numero = 'TSTU0000002'").get().id;
+  const deCarole = () => toutesLesActions(s.db, '2026-12-30').filter(x => x.clientId === carole).map(x => [x.type, x.conteneurId, x.montant]);
+  const korea = s.db.prepare("SELECT id FROM conteneurs WHERE numero = 'TSTU0000003'").get().id;
+  // conteneur 2 : 2 400 000 (prix d'achat de la 2e i30) + 1 097 000 ; KOREA : 2 095 000
+  assert.deepEqual(deCarole(), [['relance_solde', ct2, 3497000], ['relance_solde', korea, 2095000]]);
+  s.aujourdhui = '2026-12-30';
+  await s.post('/relances', { type: 'solde', client_id: carole, conteneur_id: ct2 }, s.collab);
+  assert.deepEqual(deCarole(), [['relance_solde', korea, 2095000]]);
+  await s.fermer();
+});
+
+test('deux relances à 5 jours d’écart, sans versement entre les deux : la 2e demande ce qui libère vraiment son conteneur', async () => {
+  const { s, id } = await prep();
+  appliquerSuiviDu11Novembre(s.db, { date: '2026-11-11' });
+  const carole = id('Carole Mba');
+  const ct2 = s.db.prepare("SELECT id FROM conteneurs WHERE numero = 'TSTU0000002'").get().id;
+  const korea = s.db.prepare("SELECT id FROM conteneurs WHERE numero = 'TSTU0000003'").get().id;
+  const de = jour => toutesLesActions(s.db, jour).filter(x => x.clientId === carole && x.type === 'relance_solde');
+  assert.deepEqual(de('2026-12-26').map(x => [x.conteneurId, x.montant]), [[ct2, 3497000]]);
+  s.aujourdhui = '2026-12-26';
+  await s.post('/relances', { type: 'solde', client_id: carole, conteneur_id: ct2 }, s.collab);
+  // le 31/12, rien n'est versé : l'argent paiera encore la 2e i30 et le conteneur 2 avant KOREA
+  const a = await payerLesMessages(s, carole, '2026-12-31');
+  assert.deepEqual(a.map(x => [x.conteneurId, x.montant]), [[korea, 2400000 + 1097000 + 2095000]]);
+  assert.match(a[0].message, /Merci de régler 5 592 000 F avant cette date, dont 2 400 000 F de prix d’achat \(Hyundai i30 GDI simple\) à régler dès maintenant et 1 097 000 F encore dus pour Hyundai i30 GDI simple \(conteneur TSTU0000002\)\./);
+  // elle paie ce montant : KOREA arrive, elle est prévenue, et le délai passe sans retard
+  verser(s, carole, 5592000, '2026-12-31');
+  s.db.prepare("UPDATE conteneurs SET date_arrivee = '2027-01-09' WHERE id = ?").run(korea);
+  s.aujourdhui = '2027-01-09';
+  await s.post('/relances', { type: 'arrivee', client_id: carole, conteneur_id: korea }, s.collab);
+  assert.ok(!toutesLesActions(s.db, '2027-01-25').some(x => x.clientId === carole && x.type === 'retard' && x.conteneurId === korea));
   await s.fermer();
 });

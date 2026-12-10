@@ -137,6 +137,12 @@ test('msgSolde, msgArrivee et msgRetard nomment les prix d’achat compris dans 
   assert.match(msgRetard({ nom: 'Alice', montant: 2834000, depuis: '2026-12-20', malus: 0, achats }),
     /4 634 000 F restent à régler : 2 834 000 F en retard depuis le 20\/12\/2026, et 800 000 F de prix d’achat \(Hyundai Santa Fe\) et 1 000 000 F dus à la commande \(Kia Morning\) à régler dès maintenant, que vos versements règlent en premier\./);
   assert.match(msgRetard({ nom: 'Alice', montant: 2834000, depuis: '2026-12-20', malus: 0 }), /, 2 834 000 F restent à régler depuis le 20\/12\/2026\. Merci/);
+  // le reste d'un conteneur plus ancien, que l'argent paie avant celui-ci, est nommé à part
+  const ancien = { voiture: 'Hyundai i30', conteneur: 'TSTU0000002', reste: 1097000 };
+  assert.match(msgSolde({ nom: 'Alice', vehicules: ['Hyundai Avante'], navire: 'X', eta: '2026-12-10', montant: 3931000, achats: [achats[0], ancien], douaneAPrevoir: 0 }),
+    /Merci de régler 3 931 000 F avant cette date, dont 800 000 F de prix d’achat \(Hyundai Santa Fe\) à régler dès maintenant et 1 097 000 F encore dus pour Hyundai i30 \(conteneur TSTU0000002\)\./);
+  assert.match(msgRetard({ nom: 'Alice', montant: 2834000, depuis: '2026-12-20', malus: 0, achats: [ancien] }),
+    /3 931 000 F restent à régler : 2 834 000 F en retard depuis le 20\/12\/2026, et 1 097 000 F encore dus pour Hyundai i30 \(conteneur TSTU0000002\), que vos versements règlent en premier\./);
 });
 
 test('msgSolde dit que la douane est comprise quand le client paie tout en une fois', () => {
