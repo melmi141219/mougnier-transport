@@ -7,7 +7,7 @@ import { piecesAttendues } from './partenaires.js';
 import { lienWhatsApp } from './telephone.js';
 import { libelleVoiture } from './libelles.js';
 import { resteJusqua, lignesJusqua } from './calc.js';
-import { msgSolde, msgArrivee, msgDouane, msgRetard, msgGroupeDepart, msgGroupeArrivee, msgPointCompte } from './messages.js';
+import { msgSolde, msgArrivee, msgDouane, msgRetard, msgGroupeDepart, msgGroupeArrivee, msgPointCompte, lieuDuConteneur } from './messages.js';
 
 const JOURS_ENTRE_RELANCES_DE_RETARD = 3;
 const JOURS_AVANT_RELANCE_ACHAT = 3; // après la date de commande
@@ -40,11 +40,13 @@ export function actionsDuJour(db, aujourdhui) {
 
     // Ce qu'un message demande en plus de son conteneur, que l'argent versé paie avant lui : les prix d'achat, puis
     // le solde ou la douane encore dus d'un autre conteneur, regroupés par conteneur (msgSolde, msgArrivee, msgRetard).
+    // conteneurId : le conteneur du message. Un prix d'achat demandé pour une voiture qui n'y est pas dit où elle est.
     const somme = lignes => lignes.reduce((s, l) => s + l.reste, 0);
-    const detail = lignes => [
+    const detail = (lignes, conteneurId) => [
       ...lignes.filter(l => l.type === 'achat').map(l => {
         const v = compte.vehicules.find(x => x.id === l.vehiculeIds[0]);
-        return { voiture: libelleVoiture(v), forfait: v.prix.forfait, reste: l.reste };
+        return { voiture: libelleVoiture(v), forfait: v.prix.forfait, reste: l.reste,
+          ...(l.conteneurId !== conteneurId && { ou: lieuDuConteneur(v.conteneur) }) };
       }),
       ...[...new Set(lignes.filter(l => l.type !== 'achat').map(l => l.conteneurId))].map(c => {
         const siennes = lignes.filter(l => l.type !== 'achat' && l.conteneurId === c);
@@ -68,13 +70,13 @@ export function actionsDuJour(db, aujourdhui) {
           aEcrire.push({ l, ecrire: tranche => {
             const aLui = tranche.filter(x => x.conteneurId === ct.id);
             return [{ ...base, montant: l.reste + (l.achatReste ?? 0), type: 'retard', malus: l.malus, titre: `${client.nom} — en retard de ${l.joursRetard} jour(s), conteneur ${ct.numero}` },
-              msgRetard({ nom: client.nom, montant: somme(aLui), achats: detail(tranche.filter(x => !aLui.includes(x))), depuis: l.enRetardDepuis, malus: l.malus })];
+              msgRetard({ nom: client.nom, montant: somme(aLui), achats: detail(tranche.filter(x => !aLui.includes(x)), ct.id), depuis: l.enRetardDepuis, malus: l.malus })];
           } });
       } else if (l.type === 'solde' && ['a_relancer', 'exigible'].includes(l.etat) && !ct.date_arrivee && !derniere('solde', id, ct.id)) {
         // après l'arrivée, c'est le message d'arrivée qui porte le montant
         aEcrire.push({ l, ecrire: tranche => [{ ...base, montant: somme(tranche), type: 'relance_solde', titre: `${client.nom} — solde avant l’arrivée du ${ct.numero}` },
           msgSolde({ nom: client.nom, vehicules: voitures(l.vehiculeIds), navire: ct.navire, eta: ct.eta, montant: somme(tranche),
-            achats: detail(tranche.filter(x => x !== l)), douaneAPrevoir: ligne('douane', ct.id)?.reste ?? 0,
+            achats: detail(tranche.filter(x => x !== l), ct.id), douaneAPrevoir: ligne('douane', ct.id)?.reste ?? 0,
             // « rien d'autre à payer » seulement si le montant ne contient que ce conteneur
             douaneComprise: tranche.every(x => x.conteneurId === ct.id)
               && compte.vehicules.filter(v => l.vehiculeIds.includes(v.id)).every(v => v.mode === 'unique') })] });
@@ -98,7 +100,7 @@ export function actionsDuJour(db, aujourdhui) {
         const solde = ligne('solde', ct.id);
         aEcrire.push({ l: solde, ecrire: tranche => [{ type: 'prevenir_arrivee', conteneurId: ct.id, montant: somme(tranche), titre: `${client.nom} — prévenir de l’arrivée du ${ct.numero}` },
           msgArrivee({ nom: client.nom, vehicules: aBord.map(libelleVoiture), dateArrivee: ct.date_arrivee, montant: somme(tranche),
-            achats: detail(tranche.filter(x => x !== solde)), delaiJours })] });
+            achats: detail(tranche.filter(x => x !== solde), ct.id), delaiJours })] });
       }
       // comme pour la remise : tout ce que l'argent paie jusqu'à la dernière ligne de ce conteneur, et les pénalités
       const toutPaye = resteJusqua(compte.lignes, ct.id) + penalitesNonPayees === 0;

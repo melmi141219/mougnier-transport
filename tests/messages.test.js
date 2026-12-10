@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { msgSolde, msgArrivee, msgDouane, msgRetard, msgGroupeDepart, msgGroupeArrivee, msgCatalogue, msgPointCompte } from '../src/messages.js';
+import { msgSolde, msgArrivee, msgDouane, msgRetard, msgGroupeDepart, msgGroupeArrivee, msgCatalogue, msgPointCompte, lieuDuConteneur } from '../src/messages.js';
 import { ouvrirBase } from '../src/db.js';
 import { chargerDonnees } from '../scripts/charger-donnees.js';
 import { compteClient } from '../src/compte.js';
@@ -143,6 +143,39 @@ test('msgSolde, msgArrivee et msgRetard nomment les prix d’achat compris dans 
     /Merci de régler 3 931 000 F avant cette date, dont 800 000 F de prix d’achat \(Hyundai Santa Fe\) à régler dès maintenant et 1 097 000 F encore dus pour Hyundai i30 \(conteneur TSTU0000002\)\./);
   assert.match(msgRetard({ nom: 'Alice', montant: 2834000, depuis: '2026-12-20', malus: 0, achats: [ancien] }),
     /3 931 000 F restent à régler : 2 834 000 F en retard depuis le 20\/12\/2026, et 1 097 000 F encore dus pour Hyundai i30 \(conteneur TSTU0000002\), que vos versements règlent en premier\./);
+});
+
+test('lieuDuConteneur : où est une voiture, selon ce qu’on sait de son conteneur', () => {
+  const ct = { numero: 'TSTU0000003', eta: null, date_arrivee: null };
+  assert.equal(lieuDuConteneur(null), 'conteneur à venir'); // la voiture n'est encore dans aucun conteneur
+  assert.equal(lieuDuConteneur(undefined), 'conteneur à venir');
+  assert.equal(lieuDuConteneur(ct), "conteneur TSTU0000003, date d'arrivée à venir");
+  assert.equal(lieuDuConteneur({ ...ct, eta: '2027-02-02' }), 'conteneur TSTU0000003, arrivée vers le 02/02/2027');
+  assert.equal(lieuDuConteneur({ ...ct, eta: '2027-02-02', date_arrivee: '2027-02-05' }), 'conteneur TSTU0000003, arrivé le 05/02/2027');
+});
+
+test('msgSolde, msgArrivee et msgRetard disent où est la voiture d’un autre conteneur dont ils demandent le prix d’achat', () => {
+  // deux voitures du même modèle : sans le conteneur, la cliente croit payer le prix d'achat de celle qui arrive
+  const ailleurs = { voiture: 'Hyundai i30 GDI simple 2012', forfait: false, reste: 2400000, ou: 'conteneur TSTU0000003, arrivée vers le 02/02/2027' };
+  const ici = { voiture: 'Hyundai i30 GDI simple', forfait: false, reste: 600000 };
+  const solde = achats => msgSolde({ nom: 'Carole', vehicules: ['Hyundai i30 GDI simple'], navire: 'X', eta: '2027-01-04',
+    montant: 1097000 + achats.reduce((s, a) => s + a.reste, 0), achats, douaneAPrevoir: 0 });
+  const dont = 'dont 2 400 000 F de prix d’achat \\(Hyundai i30 GDI simple 2012, conteneur TSTU0000003, arrivée vers le 02\\/02\\/2027\\) à régler dès maintenant';
+  assert.match(solde([ailleurs]), new RegExp(`Merci de régler 3 497 000 F avant cette date, ${dont}\\. Merci de votre confiance\\.`));
+  assert.match(msgArrivee({ nom: 'Carole', vehicules: ['Hyundai i30 GDI simple'], dateArrivee: '2027-01-04', montant: 3497000, achats: [ailleurs], delaiJours: 10 }),
+    new RegExp(`Il reste 3 497 000 F à régler sous 10 jours, ${dont}\\.`));
+  assert.match(msgRetard({ nom: 'Carole', montant: 1097000, depuis: '2027-01-14', malus: 0, achats: [ailleurs] }),
+    /3 497 000 F restent à régler : 1 097 000 F en retard depuis le 14\/01\/2027, et 2 400 000 F de prix d’achat \(Hyundai i30 GDI simple 2012, conteneur TSTU0000003, arrivée vers le 02\/02\/2027\) à régler dès maintenant, que vos versements règlent en premier\./);
+  // deux voitures dans la même parenthèse : « ; » dès que l'une d'elles porte son lieu, qui contient déjà des virgules
+  assert.match(solde([ici, ailleurs]),
+    /dont 3 000 000 F de prix d’achat \(Hyundai i30 GDI simple ; Hyundai i30 GDI simple 2012, conteneur TSTU0000003, arrivée vers le 02\/02\/2027\) à régler dès maintenant\./);
+  // le lieu d'un prix d'achat ne change pas la parenthèse des montants dus à la commande, ni le reste d'un conteneur plus ancien
+  assert.match(solde([ailleurs, { voiture: 'Kia Morning', forfait: true, reste: 1000000 }, { voiture: 'Kia Picanto', forfait: true, reste: 500000 },
+    { voiture: 'Hyundai Avante', conteneur: 'TSTU0000002', reste: 1034000 }]),
+  /prix d’achat \(Hyundai i30 GDI simple 2012, conteneur TSTU0000003, arrivée vers le 02\/02\/2027\) et 1 500 000 F dus à la commande \(Kia Morning, Kia Picanto\) à régler dès maintenant et 1 034 000 F encore dus pour Hyundai Avante \(conteneur TSTU0000002\)\./);
+  // sans lieu : la virgule, comme avant
+  assert.match(solde([ici, { ...ailleurs, ou: undefined }]),
+    /dont 3 000 000 F de prix d’achat \(Hyundai i30 GDI simple, Hyundai i30 GDI simple 2012\) à régler dès maintenant\./);
 });
 
 test('msgSolde dit que la douane est comprise quand le client paie tout en une fois', () => {

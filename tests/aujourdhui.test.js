@@ -38,8 +38,8 @@ test('10 jours avant : Carole, Delphine et Fabrice sont à relancer', async () =
   assert.deepEqual(resume(a), [['relance_solde', id('Carole Mba'), 4495000], ['relance_solde', id('Delphine'), 1724000],
     ['relance_solde', id('Fabrice'), 3500000]]);
   assert.match(a.find(x => x.clientId === id('Delphine')).message,
-    /Merci de régler 1 724 000 F avant cette date, dont 600 000 F de prix d’achat \(SsangYong Tivoli\) à régler dès maintenant\. À prévoir ensuite : 1 980 000 F pour la douane/);
-  assert.match(a.find(x => x.clientId === id('Carole Mba')).message, /4 495 000 F avant cette date, dont 2 400 000 F de prix d’achat \(Hyundai i30 GDI simple\)/);
+    /Merci de régler 1 724 000 F avant cette date, dont 600 000 F de prix d’achat \(SsangYong Tivoli, conteneur à venir\) à régler dès maintenant\. À prévoir ensuite : 1 980 000 F pour la douane/);
+  assert.match(a.find(x => x.clientId === id('Carole Mba')).message, /4 495 000 F avant cette date, dont 2 400 000 F de prix d’achat \(Hyundai i30 GDI simple, conteneur à venir\)/);
   const fabrice = a.find(x => x.clientId === id('Fabrice'));
   assert.match(fabrice.message, /3 500 000 F/);
   assert.match(fabrice.message, /10\/12\/2026/);
@@ -57,7 +57,7 @@ test('la relance de solde annonce aussi la douane à prévoir', async () => {
   const a = actionsDuJour(s.db, '2026-12-01').find(x => x.clientId === id('Delphine'));
   // solde 3 924 000 − 2 800 000 = 1 124 000, et les deux prix d'achat de 2 800 000, que l'argent paie d'abord
   assert.deepEqual([a.type, a.montant], ['relance_solde', 6724000]);
-  assert.match(a.message, /6 724 000 F avant cette date, dont 5 600 000 F de prix d’achat \(SsangYong Tivoli 2017, SsangYong Tivoli\) à régler dès maintenant/);
+  assert.match(a.message, /6 724 000 F avant cette date, dont 5 600 000 F de prix d’achat \(SsangYong Tivoli 2017 ; SsangYong Tivoli, conteneur à venir\) à régler dès maintenant/);
   assert.match(a.message, /1 980 000 F pour la douane/);
   assert.doesNotMatch(a.message, /comprend la douane/); // paiement en deux fois : la douane vient après
   await s.fermer();
@@ -121,7 +121,7 @@ test('arrivée : annonce de groupe et un message par client à bord', async () =
   assert.match(fabrice.message, /3 500 000 F à régler sous 10 jours/);
   // 6 500 000 ont payé les prix d'achat d'abord : il reste le solde du Maxcruz, 5 995 000 − 3 900 000, et 2 400 000 de la 2e i30
   assert.match(a.find(x => x.clientId === id('Carole Mba')).message,
-    /Il reste 4 495 000 F à régler sous 10 jours, dont 2 400 000 F de prix d’achat \(Hyundai i30 GDI simple\) à régler dès maintenant\./);
+    /Il reste 4 495 000 F à régler sous 10 jours, dont 2 400 000 F de prix d’achat \(Hyundai i30 GDI simple, conteneur à venir\) à régler dès maintenant\./);
   await s.fermer();
 });
 
@@ -278,7 +278,7 @@ test('deux relances le même jour : le prix d’achat n’est demandé qu’une 
   // à demander (son solde est à 0) : pas de message ce jour-là.
   const a = await payerLesMessages(s, fabrice, '2026-12-01');
   assert.deepEqual(a.map(x => [x.type, x.conteneurId, x.montant]), [['relance_solde', ct1, 6500000]]);
-  assert.match(a[0].message, /Merci de régler 6 500 000 F avant cette date, dont 5 500 000 F dus à la commande \(Kia K5 2017\) à régler dès maintenant\./);
+  assert.match(a[0].message, /Merci de régler 6 500 000 F avant cette date, dont 5 500 000 F dus à la commande \(Kia K5 2017, conteneur TSTU0000003, arrivée vers le 10\/12\/2026\) à régler dès maintenant\./);
   // le lendemain, sans versement, la relance de KOREA redemande ce qui reste dû pour le libérer
   s.aujourdhui = '2026-12-01';
   await s.post('/relances', { type: 'solde', client_id: fabrice, conteneur_id: ct1 }, s.collab);
@@ -301,7 +301,7 @@ test('retard : le montant demandé comprend le prix d’achat de l’autre voitu
   // Transport de l'Avante : 2 834 000 − 1 800 000 = 1 034 000, seul en retard : la carte montre ce montant, base du malus.
   // Le message demande en plus le prix d'achat de la Santa Fe, dû mais pas en retard, sans lequel l'Avante n'est pas remise.
   assert.deepEqual([retard().montant, retard().malus], [1034000, malus(1034000, 5)]);
-  assert.match(retard().message, /1 744 000 F restent à régler : 1 034 000 F en retard depuis le 20\/12\/2026, et 710 000 F de prix d’achat \(Hyundai Santa Fe\) à régler dès maintenant, que vos versements règlent en premier\. Comme prévu/);
+  assert.match(retard().message, /1 744 000 F restent à régler : 1 034 000 F en retard depuis le 20\/12\/2026, et 710 000 F de prix d’achat \(Hyundai Santa Fe, conteneur à venir\) à régler dès maintenant, que vos versements règlent en premier\. Comme prévu/);
   verser(s, alice, 1744000, '2026-12-25');
   assert.equal(retard(), undefined); // ce montant suffit : le transport de l'Avante est réglé
   await s.fermer();
@@ -496,7 +496,7 @@ test('deux relances le même jour : chacune demande sa tranche, dans l’ordre d
   conteneur({ eta: '2026-12-10' });
   const a = await payerLesMessages(s, fabrice, '2026-12-01');
   assert.deepEqual(a.map(x => [x.type, x.conteneurId, x.montant]), [['relance_solde', ct1, 3000000], ['relance_solde', ct, 3500000]]);
-  assert.match(a[0].message, /Merci de régler 3 000 000 F avant cette date, dont 2 000 000 F dus à la commande \(Kia K5 2017\) à régler dès maintenant\./);
+  assert.match(a[0].message, /Merci de régler 3 000 000 F avant cette date, dont 2 000 000 F dus à la commande \(Kia K5 2017, conteneur TSTU0000003, arrivée vers le 10\/12\/2026\) à régler dès maintenant\./);
   assert.match(a[1].message, /Merci de régler le solde de 3 500 000 F avant cette date\./);
   await s.fermer();
 });
@@ -529,13 +529,32 @@ test('deux relances à 5 jours d’écart, sans versement entre les deux : la 2e
   // le 31/12, rien n'est versé : l'argent paiera encore la 2e i30 et le conteneur 2 avant KOREA
   const a = await payerLesMessages(s, carole, '2026-12-31');
   assert.deepEqual(a.map(x => [x.conteneurId, x.montant]), [[korea, 2400000 + 1097000 + 2095000]]);
-  assert.match(a[0].message, /Merci de régler 5 592 000 F avant cette date, dont 2 400 000 F de prix d’achat \(Hyundai i30 GDI simple\) à régler dès maintenant et 1 097 000 F encore dus pour Hyundai i30 GDI simple \(conteneur TSTU0000002\)\./);
+  assert.match(a[0].message, /Merci de régler 5 592 000 F avant cette date, dont 2 400 000 F de prix d’achat \(Hyundai i30 GDI simple, conteneur à venir\) à régler dès maintenant et 1 097 000 F encore dus pour Hyundai i30 GDI simple \(conteneur TSTU0000002\)\./);
   // elle paie ce montant : KOREA arrive, elle est prévenue, et le délai passe sans retard
   verser(s, carole, 5592000, '2026-12-31');
   s.db.prepare("UPDATE conteneurs SET date_arrivee = '2027-01-09' WHERE id = ?").run(korea);
   s.aujourdhui = '2027-01-09';
   await s.post('/relances', { type: 'arrivee', client_id: carole, conteneur_id: korea }, s.collab);
   assert.ok(!toutesLesActions(s.db, '2027-01-25').some(x => x.clientId === carole && x.type === 'retard' && x.conteneurId === korea));
+  await s.fermer();
+});
+
+test('deux voitures du même modèle dans deux conteneurs : le prix d’achat demandé dit de quelle voiture il s’agit, par son conteneur', async () => {
+  const { s, id } = await prep();
+  appliquerSuiviDu11Novembre(s.db, { date: '2026-11-11' });
+  const carole = id('Carole Mba');
+  // 1re i30 dans TSTU0000002 (attendu le 05/01), Maxcruz dans TSTU0000003 (09/01) ; la 2e i30 part dans TSTU0000004, attendu le 02/02
+  const ct2 = s.db.prepare("SELECT id FROM conteneurs WHERE numero = 'TSTU0000002'").get().id;
+  const ct4 = Number(s.db.prepare("INSERT INTO conteneurs (numero, eta) VALUES ('TSTU0000004', '2027-02-02')").run().lastInsertRowid);
+  s.db.prepare("UPDATE vehicules SET conteneur_id = ? WHERE client_id = ? AND modele = 'i30 GDI' AND conteneur_id IS NULL").run(ct4, carole);
+  const relance = () => toutesLesActions(s.db, '2026-12-26').find(x => x.clientId === carole && x.type === 'relance_solde' && x.conteneurId === ct2);
+  // 6 500 000 versés : il reste 2 400 000 du prix d'achat de la 2e i30, puis 3 597 000 − 2 500 000 = 1 097 000 pour la 1re
+  assert.equal(relance().montant, 3497000);
+  assert.match(relance().message, /Votre véhicule \(Hyundai i30 GDI simple\) arrive à Libreville vers le 05\/01\/2027, à bord du navire MSC LANA IV - HR643A\. Merci de régler 3 497 000 F avant cette date, dont 2 400 000 F de prix d’achat \(Hyundai i30 GDI simple, conteneur TSTU0000004, arrivée vers le 02\/02\/2027\) à régler dès maintenant\. À prévoir ensuite/);
+  // rien de versé : les trois prix d'achat passent d'abord. La i30 du conteneur du message garde son libellé seul.
+  s.db.prepare('UPDATE mouvements SET annule = 1 WHERE client_id = ?').run(carole);
+  assert.equal(relance().montant, 3900000 + 2500000 + 2500000 + 1097000);
+  assert.match(relance().message, /Merci de régler 9 997 000 F avant cette date, dont 8 900 000 F de prix d’achat \(Hyundai Maxcruz 2017, conteneur TSTU0000003, arrivée vers le 09\/01\/2027 ; Hyundai i30 GDI simple ; Hyundai i30 GDI simple, conteneur TSTU0000004, arrivée vers le 02\/02\/2027\) à régler dès maintenant\./);
   await s.fermer();
 });
 
@@ -550,7 +569,7 @@ test('« rien d’autre à payer » seulement quand le montant ne contient que c
   // une Kia Morning, sans conteneur, 1 000 000 dus à la commande : l'argent la paie d'abord, elle entre dans le montant
   s.db.prepare(`INSERT INTO vehicules (type, client_id, commande_id, marque, modele, forfait, a_la_commande)
     VALUES ('vente', ?, ?, 'Kia', 'Morning', 3000000, 1000000)`).run(fabrice, commande(s, fabrice));
-  assert.match(relance(), /Merci de régler 6 500 000 F avant cette date, dont 1 000 000 F dus à la commande \(Kia Morning\) à régler dès maintenant\. Merci de votre confiance\./);
+  assert.match(relance(), /Merci de régler 6 500 000 F avant cette date, dont 1 000 000 F dus à la commande \(Kia Morning, conteneur à venir\) à régler dès maintenant\. Merci de votre confiance\./);
   await s.fermer();
 });
 

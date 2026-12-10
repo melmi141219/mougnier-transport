@@ -6,12 +6,19 @@ import { libelleVoiture } from './libelles.js';
 const leurs = vehicules => vehicules.length > 1 ? `vos véhicules (${vehicules.join(', ')})` : `votre véhicule (${vehicules[0]})`;
 const majuscule = texte => texte[0].toUpperCase() + texte.slice(1);
 
+// Où est une voiture : son conteneur et son arrivée. ct : le conteneur de la voiture, absent tant qu'elle n'en a pas.
+export const lieuDuConteneur = ct => !ct ? 'conteneur à venir'
+  : `conteneur ${ct.numero}, ${ct.date_arrivee ? `arrivé le ${dateFr(ct.date_arrivee)}`
+    : ct.eta ? `arrivée vers le ${dateFr(ct.eta)}` : "date d'arrivée à venir"}`;
+
 // achats : ce que le montant comprend en plus de ce conteneur, que l'argent versé paie avant lui : les prix d'achat encore
-// dus, [{ voiture, forfait, reste }] (pour un forfait, le montant dû à la commande), et ce qui reste dû pour un conteneur
-// plus ancien, solde ou douane, [{ voiture, conteneur, reste }] (conteneur : son numéro).
+// dus, [{ voiture, forfait, reste, ou }] (pour un forfait, le montant dû à la commande ; ou : lieuDuConteneur de la voiture
+// quand elle n'est pas dans le conteneur du message, deux voitures du même modèle se confondent sinon), et ce qui reste dû
+// pour un conteneur plus ancien, solde ou douane, [{ voiture, conteneur, reste }] (conteneur : son numéro).
 const lesAchats = achats => {
+  // un lieu contient des virgules : dès qu'une voiture porte le sien, « ; » sépare les voitures
   const part = (liste, quoi) => liste.length
-    ? `${fcfa(liste.reduce((s, a) => s + a.reste, 0))} ${quoi} (${liste.map(a => a.voiture).join(', ')})` : '';
+    ? `${fcfa(liste.reduce((s, a) => s + a.reste, 0))} ${quoi} (${liste.map(a => a.ou ? `${a.voiture}, ${a.ou}` : a.voiture).join(liste.some(a => a.ou) ? ' ; ' : ', ')})` : '';
   const prix = achats.filter(a => !a.conteneur);
   const maintenant = [part(prix.filter(a => !a.forfait), 'de prix d’achat'), part(prix.filter(a => a.forfait), 'dus à la commande')].filter(Boolean).join(' et ');
   return [maintenant && `${maintenant} à régler dès maintenant`,
@@ -70,12 +77,7 @@ export function msgPointCompte({ client, vehicules, penalites = [], lignes, recu
   // La douane se paie à part seulement en deux paiements ; au forfait ou en paiement unique, elle est dans le solde.
   const douaneAPart = v => v.mode === 'deux' && v.prix.douane > 0;
   const douaneDue = v => douaneAPart(v) && lignes.some(d => d.type === 'douane' && d.reste > 0 && d.vehiculeIds.includes(v.id));
-  const ou = l => {
-    const ct = voitures(l)[0]?.conteneur;
-    if (!ct) return 'conteneur à venir';
-    return `conteneur ${ct.numero}, ${ct.date_arrivee ? `arrivé le ${dateFr(ct.date_arrivee)}`
-      : ct.eta ? `arrivée vers le ${dateFr(ct.eta)}` : "date d'arrivée à venir"}`;
-  };
+  const ou = l => lieuDuConteneur(voitures(l)[0]?.conteneur);
   // une douane facturée par le transitaire se paie maintenant ; avant, elle est seulement à prévoir
   const douaneAPayer = l => l.type === 'douane' && ['exigible', 'en_retard'].includes(l.etat);
   const quand = l => l.etat === 'en_retard' ? `, en retard depuis le ${dateFr(l.enRetardDepuis)}`
