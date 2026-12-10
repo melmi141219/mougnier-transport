@@ -157,7 +157,7 @@ test('remise refusée tant qu’il reste à payer, acceptée ensuite avec un pro
   s.db.prepare("UPDATE vehicules SET statut = 'dedouanee' WHERE id = ?").run(k5);
   const refus = await s.post(`/vehicules/${k5}/remise`, { date: '2026-12-20' }, s.collab);
   assert.equal(refus.status, 409);
-  assert.match(await refus.text(), /3 500 000 F/);
+  assert.match(await refus.text(), /Il reste 3 500 000 F à payer avant de remettre cette voiture : elle ne peut pas encore être remise\./); // une seule voiture : rien d’autre à nommer
   await s.post(`/clients/${fabrice}/mouvements`, { sens: 'entree', montant: '3 500 000', date: '2026-12-20', mode: 'especes' }, s.collab);
   assert.equal((await s.post(`/vehicules/${k5}/remise`, { date: 'demain' }, s.collab)).status, 400);
   const ok = await s.post(`/vehicules/${k5}/remise`, { date: '2026-12-20' }, s.collab);

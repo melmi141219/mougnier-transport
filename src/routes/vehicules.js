@@ -2,7 +2,7 @@ import { html, champ, choix } from '../html.js';
 import { transaction } from '../db.js';
 import { compteClient } from '../compte.js';
 import { emettrePV } from '../documents.js';
-import { prixVehicule, resteJusqua } from '../calc.js';
+import { prixVehicule, lignesJusqua } from '../calc.js';
 import { fcfa, dateFr } from '../format.js';
 import { exigerAdmin } from '../auth.js';
 import { Refus, texte, entier, entierFacultatif, montantFacultatif, montantSigne, dateObligatoire, parmi } from '../saisie.js';
@@ -225,9 +225,28 @@ export function routesVehicules(app, { db, horloge }) {
       if (v.statut !== 'dedouanee') throw new Refus(409, 'Cette voiture n’est pas encore dédouanée : elle ne peut pas être remise.');
       // L'argent paie les lignes par date : tout ce qui passe avant la dernière ligne de son conteneur (dont le prix
       // d'achat des autres voitures commandées avant), et les pénalités.
-      const { lignes } = compteClient(db, v.client_id, horloge());
-      const du = resteJusqua(lignes, v.conteneur_id) + lignes.filter(l => l.type === 'penalite').reduce((s, l) => s + l.reste, 0);
-      if (du > 0) throw new Refus(409, `Il reste ${fcfa(du)} à payer avant de remettre cette voiture, prix d’achat des autres voitures du client compris : elle ne peut pas encore être remise.`);
+      const { lignes, vehicules } = compteClient(db, v.client_id, horloge());
+      const fin = lignes.findLast(l => l.type !== 'penalite' && l.conteneurId === v.conteneur_id);
+      const dues = [...(fin ? lignesJusqua(lignes, fin) : []), ...lignes.filter(l => l.type === 'penalite')].filter(l => l.reste > 0);
+      const du = dues.reduce((s, l) => s + l.reste, 0);
+      if (du > 0) {
+        // Le message nomme ce qui n'est pas cette voiture ni son conteneur : prix d'achat d'autres voitures, conteneur plus ancien, pénalités.
+        const voiture = l => vehicules.find(x => x.id === l.vehiculeIds[0]);
+        const somme = ls => fcfa(ls.reduce((s, l) => s + l.reste, 0));
+        const noms = ls => ls.map(l => libelleVoiture(voiture(l))).join(', ');
+        const achats = dues.filter(l => l.type === 'achat' && l.vehiculeIds[0] !== v.id);
+        const prixAchat = achats.filter(l => !voiture(l).prix.forfait), aLaCommande = achats.filter(l => voiture(l).prix.forfait);
+        const anciens = Map.groupBy(dues.filter(l => (l.type === 'solde' || l.type === 'douane') && l.conteneurId !== v.conteneur_id), l => l.conteneurId);
+        const penalites = dues.filter(l => l.type === 'penalite');
+        const dont = [
+          prixAchat.length && `${somme(prixAchat)} de prix d’achat (${noms(prixAchat)})`,
+          aLaCommande.length && `${somme(aLaCommande)} dus à la commande (${noms(aLaCommande)})`,
+          ...[...anciens.values()].map(ls => `${somme(ls)} de ${ls.map(l => l.type).join(' et de ')} du conteneur ${voiture(ls[0]).conteneur?.numero ?? 'à venir'}`),
+          penalites.length && `${somme(penalites)} de pénalités`,
+        ].filter(Boolean);
+        throw new Refus(409, `Il reste ${fcfa(du)} à payer avant de remettre cette voiture`
+          + `${dont.length ? `, dont ${dont.slice(0, -1).join(', ')}${dont.length > 1 ? ' et ' : ''}${dont.at(-1)}` : ''} : elle ne peut pas encore être remise.`);
+      }
     }
     const pv = transaction(db, () => {
       db.prepare("UPDATE vehicules SET statut = 'remise' WHERE id = ?").run(v.id);

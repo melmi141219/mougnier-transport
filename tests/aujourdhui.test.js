@@ -319,10 +319,11 @@ test('remise : la voiture arrivée attend aussi le prix d’achat de l’autre v
   // la relance d'avant l'arrivée (1 724 000) plus la douane
   let r = await remise();
   assert.equal(r.status, 409);
-  assert.match(await r.text(), /Il reste 3 704 000 F à payer/);
+  assert.match(await r.text(), /Il reste 3 704 000 F à payer avant de remettre cette voiture, dont 600 000 F de prix d’achat \(SsangYong Tivoli\) : elle ne peut/);
   verser(s, delphine, 1124000 + 1980000, '2026-12-19'); // le solde et la douane de ce conteneur : l'argent paie d'abord l'autre prix d'achat
   r = await remise();
-  assert.match(await r.text(), /Il reste 600 000 F à payer/);
+  // l'autre prix d'achat est payé (600 000), puis le solde (1 124 000) : les 600 000 qui restent sont la douane de ce conteneur
+  assert.match(await r.text(), /Il reste 600 000 F à payer avant de remettre cette voiture : elle ne peut/);
   assert.equal(aRemettre(), false);
   verser(s, delphine, 600000, '2026-12-19');
   assert.equal(aRemettre(), true);
@@ -346,7 +347,28 @@ test('à remettre : le prix d’achat d’une voiture commandée avant l’arriv
   const k5 = s.db.prepare("SELECT id FROM vehicules WHERE modele = 'K5'").get().id;
   const r = await s.post(`/vehicules/${k5}/remise`, { date: '2026-12-19' }, s.collab);
   assert.equal(r.status, 409);
-  assert.match(await r.text(), /Il reste 2 000 000 F à payer/);
+  assert.match(await r.text(), /Il reste 2 000 000 F à payer avant de remettre cette voiture, dont 2 000 000 F dus à la commande \(Kia Morning\) : /);
+  await s.fermer();
+});
+
+test('remise refusée : le message nomme le solde et la douane d’un conteneur plus ancien et les pénalités, pas le prix d’achat de cette voiture', async () => {
+  const { s, ct, id, conteneur } = await prep();
+  const alice = id('Alice');
+  const voiture = modele => s.db.prepare('SELECT id FROM vehicules WHERE client_id = ? AND modele = ?').get(alice, modele).id;
+  const ct1 = s.db.prepare("SELECT id FROM conteneurs WHERE numero = 'TSTU0000001'").get().id;
+  s.db.prepare("UPDATE conteneurs SET eta = '2026-12-01', date_arrivee = '2026-12-01', date_facture = '2026-12-05' WHERE id = ?").run(ct1);
+  s.db.prepare('UPDATE vehicules SET conteneur_id = ? WHERE id = ?').run(ct1, voiture('Avante'));
+  s.db.prepare("UPDATE vehicules SET conteneur_id = ?, statut = 'dedouanee' WHERE id = ?").run(ct, voiture('Santa Fe'));
+  conteneur({ eta: '2026-12-10', date_arrivee: '2026-12-10' });
+  s.db.prepare("INSERT INTO penalites (client_id, nature, montant, date, saisi_par) VALUES (?, 'magasinage', 50000, '2026-12-15', 'essai')").run(alice);
+  s.aujourdhui = '2026-12-19';
+  // 4 090 000 versés : prix d'achat de l'Avante 1 800 000, puis 2 290 000 sur celui de la Santa Fe (reste 710 000).
+  // TSTU0000001 : transport 2 834 000 − 1 800 000 = 1 034 000 et douane 55 % × 2 600 000 = 1 430 000, soit 2 464 000.
+  // TSTU0000003 : transport 5 014 000 − 3 000 000 = 2 014 000, douane 55 % × 4 600 000 = 2 530 000.
+  // 710 000 + 2 464 000 + 2 014 000 + 2 530 000 + 50 000 de pénalité = 7 768 000.
+  const r = await s.post(`/vehicules/${voiture('Santa Fe')}/remise`, { date: '2026-12-19' }, s.collab);
+  assert.equal(r.status, 409);
+  assert.match(await r.text(), /Il reste 7 768 000 F à payer avant de remettre cette voiture, dont 2 464 000 F de solde et de douane du conteneur TSTU0000001 et 50 000 F de pénalités : elle ne peut pas encore être remise\./);
   await s.fermer();
 });
 
