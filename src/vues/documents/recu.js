@@ -12,8 +12,9 @@ function sesVehicules(liste = []) {
 
 export function rendreRecu(donnees, doc) {
   const d = donnees;
-  // totauxAu : totaux figés à une autre date que l'émission (reçus faits après coup), sinon ceux du jour d'émission
-  const au = d.totauxAu ? `au ${dateFr(d.totauxAu)}` : 'à ce jour';
+  // totauxAu : totaux figés au versement (reçus faits après coup), sinon ceux du jour d'émission. « après ce versement »
+  // et pas « au <date> » : deux versements du même jour donneraient deux totaux différents à la même date.
+  const au = d.totauxAu ? 'après ce versement' : 'à ce jour';
   return feuille({
     doc, donnees,
     corps: html`

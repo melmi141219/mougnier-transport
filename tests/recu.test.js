@@ -72,16 +72,28 @@ test('un ancien reçu sans liste de voitures garde sa phrase ; au-delà de dix v
   assert.ok(rendreRecu({ ...ancien, vehicules: onze.slice(0, 10) }, doc).includes('de ses dix véhicules : '));
 });
 
-// Les reçus faits après coup le 09/12 ont leurs totaux figés à la date du versement : totauxAu le dit.
-test('un reçu dont les totaux sont figés à une date l’écrit au lieu de « à ce jour » ; sans cette date, rien ne change', () => {
+// Les reçus faits après coup le 09/12 ont leurs totaux figés au versement : totauxAu le dit.
+test('un reçu dont les totaux sont figés au versement le dit au lieu de « à ce jour » ; sans totauxAu, rien ne change', () => {
   const ligne = (th, montant) => `<tr><th>${th}</th><td class="montant">${montant}</td></tr>`;
   const apresCoup = rendreRecu({ ...ancien, date: '2026-10-14', totauxAu: '2026-10-14' }, { ...doc, cree_le: '2026-12-09' });
-  assert.ok(apresCoup.includes(ligne('Total reçu au 14/10/2026', '1 000 000 F')));
-  assert.ok(apresCoup.includes(ligne('Reste à payer au 14/10/2026', '3 766 000 F')));
+  assert.ok(apresCoup.includes(ligne('Total reçu après ce versement', '1 000 000 F')));
+  assert.ok(apresCoup.includes(ligne('Reste à payer après ce versement', '3 766 000 F')));
   assert.ok(apresCoup.includes('<tr><th>Reçu établi le</th><td>09/12/2026</td></tr>'));
   assert.ok(!apresCoup.includes('à ce jour'));
-  assert.ok(rendreRecu({ ...ancien, credit: 250000, totauxAu: '2026-10-14' }, doc).includes(ligne('Crédit du client au 14/10/2026', '250 000 F')));
+  assert.ok(rendreRecu({ ...ancien, credit: 250000, totauxAu: '2026-10-14' }, doc).includes(ligne('Crédit du client après ce versement', '250 000 F')));
   const aCeJour = rendreRecu(ancien, doc);
   assert.ok(aCeJour.includes(ligne('Total reçu à ce jour', '1 000 000 F')));
   assert.ok(aCeJour.includes(ligne('Reste à payer à ce jour', '3 766 000 F')));
+});
+
+test('deux reçus faits après coup pour deux versements du même jour : chacun donne ses totaux après son versement, sans se contredire', () => {
+  const ligne = (th, montant) => `<tr><th>${th}</th><td class="montant">${montant}</td></tr>`;
+  const jour = { ...ancien, date: '2026-11-11', totauxAu: '2026-11-11' }, faitLe = { ...doc, cree_le: '2026-12-09' };
+  const premier = rendreRecu({ ...jour, montant: 1000000, totalRecu: 1000000, reste: 3766000 }, faitLe);
+  const second = rendreRecu({ ...jour, montant: 2500000, totalRecu: 3500000, reste: 1266000 }, { ...faitLe, numero: 'MT-R-2026-002' });
+  assert.ok(premier.includes(ligne('Total reçu après ce versement', '1 000 000 F')));
+  assert.ok(premier.includes(ligne('Reste à payer après ce versement', '3 766 000 F')));
+  assert.ok(second.includes(ligne('Total reçu après ce versement', '3 500 000 F')));
+  assert.ok(second.includes(ligne('Reste à payer après ce versement', '1 266 000 F')));
+  for (const page of [premier, second]) assert.ok(!page.includes('au 11/11/2026'), 'deux totaux différents « au 11/11/2026 »');
 });
