@@ -361,3 +361,23 @@ test('deux contrats ne quittancent jamais deux fois le même argent', async () =
   assert.equal(d2.echeancier.reduce((t, x) => t + x.montant, 0), d2.total);
   await s.fermer();
 });
+
+test('contrat papier puis nouvelle commande : l’argent que couvre le contrat papier n’est pas quittancé une 2e fois', async () => {
+  const s = await demarrer({ donnees: true });
+  const lucien = idClient(s, 'Lucien');
+  s.aujourdhui = '2026-11-20';
+  await s.post(`/clients/${lucien}/commandes`, { mode: 'deux' }, s.collab);
+  const cmd = s.db.prepare('SELECT MAX(id) id FROM commandes').get().id;
+  await s.post('/vehicules', { type: 'vente', commande_id: cmd, marque: 'Kia', modele: 'Picanto', achat: '1 000 000', transport: '500 000' }, s.collab);
+  // dans le compte, le prix d'achat de la Picanto (20/11) passe avant le solde de l'Aveo (sans date) et y prend 600 000 ;
+  // or ces 600 000 font partie des 2 000 000 que le contrat papier de l'Aveo couvre déjà (1 400 000 + 600 000)
+  const picanto = s.db.prepare("SELECT id FROM vehicules WHERE modele = 'Picanto'").get().id;
+  assert.equal(compteClient(s.db, lucien, s.aujourdhui).lignes.find(l => l.type === 'achat' && l.vehiculeIds[0] === picanto).paye, 600000);
+  assert.equal((await s.post(`/commandes/${cmd}/contrat`, {}, s.collab)).status, 302);
+  const d = dernierContrat(s);
+  assert.equal(d.acompte, 0);
+  // Picanto : 1 000 000 + 500 000 + 9 % (135 000) = 1 635 000 hors douane, douane 55 % de 1 500 000 = 825 000
+  assert.deepEqual(echeancier(d), [['achat', null, 1000000], ['solde', null, 635000], ['douane', null, 825000]]);
+  assert.equal(d.echeancier.reduce((t, x) => t + x.montant, 0), d.total);
+  await s.fermer();
+});

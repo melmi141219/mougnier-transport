@@ -48,19 +48,24 @@ const designation = v => ({
 
 const somme = (liste, f) => liste.reduce((s, x) => s + f(x), 0);
 
-// L'échéancier du contrat vient du compte du client à la date du contrat : ses lignes, réduites aux voitures de cette commande.
+// Les lignes du compte réduites aux voitures d'une commande.
 // Une ligne partagée avec une autre commande (même conteneur) se paie d'abord pour la plus ancienne, comme les contrats déjà émis.
-// ristournes : celles des voitures de la commande ; dejaQuittance : les acomptes des autres contrats valables du client.
-function echeancierDuContrat(compte, commandeId, pluriel, { ristournes, dejaQuittance }) {
+function lignesDeLaCommande(compte, commandeId) {
   const part = (l, v) => l.type === 'achat' ? v.prix.aLaCommande : l.type === 'douane' ? v.prix.douane
     : (v.mode === 'unique' ? v.prix.total : v.prix.horsDouane) - v.prix.aLaCommande;
-  const lignes = compte.lignes.filter(l => l.type !== 'penalite').map(l => {
+  return compte.lignes.filter(l => l.type !== 'penalite').map(l => {
     const voitures = compte.vehicules.filter(v => l.vehiculeIds.includes(v.id));
     const avant = somme(voitures.filter(v => v.commande_id < commandeId), v => part(l, v));
     const montant = somme(voitures.filter(v => v.commande_id === commandeId), v => part(l, v));
     const paye = Math.min(montant, Math.max(0, l.paye - avant));
     return { ...l, voitures: voitures.filter(v => v.commande_id === commandeId), montant, paye, reste: montant - paye };
   }).filter(l => l.voitures.length);
+}
+
+// L'échéancier du contrat vient du compte du client à la date du contrat : ses lignes, réduites aux voitures de cette commande.
+// ristournes : celles des voitures de la commande ; dejaQuittance : l'argent déjà quittancé par un autre contrat du client.
+function echeancierDuContrat(compte, commandeId, pluriel, { ristournes, dejaQuittance }) {
+  const lignes = lignesDeLaCommande(compte, commandeId);
 
   // Le compte paie les lignes avec les ristournes comme avec l'argent reçu : une ristourne a sa ligne, elle n'est pas quittancée.
   // L'argent déjà quittancé par un autre contrat valable n'est pas quittancé une 2e fois : il reste dû ici, sur les dernières lignes.
@@ -137,12 +142,17 @@ export function emettreContrat(db, commandeId, utilisateur, aujourdhui, { garder
     if (ancien) db.prepare("UPDATE documents SET etat = 'remplace' WHERE id = ?").run(ancien.id);
 
     const compte = compteClient(db, commande.client_id, aujourdhui);
+    // Un contrat papier couvre au plus ce que sa commande a reçu dans le compte sans cette commande-ci :
+    // la plateforme ne connaît pas son acompte, et l'argent que lui prend le prix d'achat de cette commande est déjà quittancé.
+    const sans = compteClient(db, commande.client_id, aujourdhui, { sansCommande: commandeId });
+    const papiers = [...new Set(sans.vehicules.filter(v => v.contrat_papier).map(v => v.commande_id))];
+    const couvertParPapier = somme(papiers, c => somme(lignesDeLaCommande(sans, c), l => l.paye));
     const total = somme(voitures, v => v.prix.total);
     const douane = somme(voitures, v => v.prix.douane);
     const { acompte, echeancier } = echeancierDuContrat(compte, commandeId, voitures.length > 1, {
       ristournes: db.prepare(`SELECT COALESCE(SUM(r.montant), 0) t FROM ristournes r JOIN vehicules v ON v.id = r.vehicule_id
         WHERE v.commande_id = ? AND r.annule = 0`).get(commandeId).t,
-      dejaQuittance: db.prepare(`SELECT COALESCE(SUM(json_extract(d.donnees, '$.acompte')), 0) t FROM documents d JOIN commandes c ON c.id = d.commande_id
+      dejaQuittance: couvertParPapier + db.prepare(`SELECT COALESCE(SUM(json_extract(d.donnees, '$.acompte')), 0) t FROM documents d JOIN commandes c ON c.id = d.commande_id
         WHERE c.client_id = ? AND d.type = 'contrat' AND d.etat <> 'remplace' AND d.commande_id <> ?`).get(commande.client_id, commandeId).t,
     });
 

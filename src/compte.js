@@ -3,7 +3,8 @@ import { prixVehicule, echeances } from './calc.js';
 import { reglage } from './db.js';
 import { aujourdHui } from './format.js';
 
-export function compteClient(db, clientId, aujourdhui = aujourdHui()) {
+// sansCommande : le compte qu'aurait le client sans les voitures de cette commande (contrats, voir documents.js).
+export function compteClient(db, clientId, aujourdhui = aujourdHui(), { sansCommande = null } = {}) {
   const client = db.prepare('SELECT * FROM clients WHERE id = ?').get(clientId);
   if (!client) return null;
 
@@ -23,7 +24,7 @@ export function compteClient(db, clientId, aujourdhui = aujourdHui()) {
     JOIN commandes c ON c.id = v.commande_id
     LEFT JOIN conteneurs ct ON ct.id = v.conteneur_id
     WHERE v.client_id = ? AND v.type = 'vente' AND v.annulee = 0
-    ORDER BY v.id`).all(clientId).map(v => ({
+    ORDER BY v.id`).all(clientId).filter(v => v.commande_id !== sansCommande).map(v => ({
     ...v,
     prix: prixVehicule(v),
     commandeLe: v.commande_le,                // le prix d'achat est dû dès la commande
