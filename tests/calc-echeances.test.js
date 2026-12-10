@@ -181,3 +181,15 @@ test('la part due à la commande est bornée par la part avant l’arrivée', ()
 test('verrou_achat : le prix d’achat verrouillé avec le contrat ne suit plus l’achat', () => {
   assert.equal(prixVehicule({ achat: 3500000, transport: 800000, arrondi: 0, verrou_hors_douane: 4469000, verrou_douane: 2255000, verrou_achat: 3300000 }).aLaCommande, 3300000);
 });
+
+test('resteAchatAvant refuse une ligne qui n’est pas dans le compte, au lieu de rendre un faux montant', () => {
+  const l = echeances({ recu: 0, penalites: [], aujourdhui: '2026-12-09', vehicules: [V(1, P(1800000, 800000), 'deux', C(3, { eta: '2027-01-04' }))] });
+  assert.throws(() => resteAchatAvant(l, { ...l.find(x => x.type === 'solde') }), /pas dans le compte/);
+});
+
+test('un prix hors douane négatif ne rend jamais négative la part due à la commande, et les lignes font le total', () => {
+  const prix = P(1000000, 0, { arrondi: -2000000 }); // hors douane : 1 090 000 − 2 000 000
+  assert.equal(prix.aLaCommande, 0);
+  const l = echeances({ recu: 0, penalites: [], aujourdhui: '2026-12-09', vehicules: [V(1, prix, 'deux', C(3, { eta: '2027-01-04' }))] });
+  assert.equal(l.reduce((s, x) => s + x.montant, 0), prix.total);
+});

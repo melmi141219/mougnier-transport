@@ -32,7 +32,7 @@ export function prixVehicule(v) {
   }
   // Part due dès la commande : le prix d'achat sans frais, ou pour un forfait le montant saisi (jamais l'achat).
   // Bornée à la part avant l'arrivée : un achat modifié après le verrou ne rend jamais le solde négatif.
-  const aLaCommande = Math.min(horsDouane, Math.max(0, v.verrou_achat ?? (forfait ? (v.a_la_commande ?? 0) : (achat ?? 0))));
+  const aLaCommande = Math.max(0, Math.min(horsDouane, v.verrou_achat ?? (forfait ? (v.a_la_commande ?? 0) : (achat ?? 0))));
   return { frais: forfait ? 0 : frais, douane, horsDouane, total: horsDouane + douane, douaneEstimee, forfait, verrouille, aLaCommande };
 }
 
@@ -102,6 +102,7 @@ export function resteJusqua(lignes, conteneurId) {
 // va d'abord à eux), et ceux des voitures de son conteneur même placés après (voiture vendue après l'arrivée).
 export function resteAchatAvant(lignes, ligne) {
   const i = lignes.indexOf(ligne);
+  if (i < 0) throw new Error('cette ligne n’est pas dans le compte');
   const avant = lignes.filter((l, j) => l.type === 'achat' && l.reste > 0
     && (j < i || (l.conteneurId !== null && l.conteneurId === ligne.conteneurId)));
   return { montant: somme(avant, l => l.reste), vehiculeIds: avant.flatMap(l => l.vehiculeIds) };
