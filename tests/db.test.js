@@ -23,7 +23,7 @@ test('base d’avant le prix d’achat d’abord : colonnes ajoutées et prix d�
   db.exec('ALTER TABLE vehicules DROP COLUMN a_la_commande; ALTER TABLE vehicules DROP COLUMN verrou_achat;'); // l'ancien schéma
   const voiture = db.prepare(`INSERT INTO vehicules (type, marque, modele, achat, transport, forfait, verrou_hors_douane, verrou_douane)
     VALUES ('vente', 'Kia', ?, ?, ?, ?, ?, ?)`);
-  voiture.run('Calculée', 3500000, 800000, null, 4469000, 2255000);
+  voiture.run('Calculée', 3400000, 700000, null, 4142000, 2090000); // verrouillée à 3 100 000 + 700 000, achat passé ensuite à 3 400 000
   voiture.run('Achat au-dessus du verrou', 5000000, 800000, null, 4000000, 2000000);
   voiture.run('Forfait', 3000000, null, 4000000, 4000000, 0); // un forfait ne retombe jamais sur l'achat
   voiture.run('Sans contrat', 2000000, 800000, null, null, null);
@@ -32,7 +32,7 @@ test('base d’avant le prix d’achat d’abord : colonnes ajoutées et prix d�
   const lire = () => db.prepare('SELECT modele, a_la_commande, verrou_achat FROM vehicules ORDER BY id').all().map(v => ({ ...v }));
   db = ouvrirBase(fichier);
   const attendu = [
-    { modele: 'Calculée', a_la_commande: null, verrou_achat: 3500000 },
+    { modele: 'Calculée', a_la_commande: null, verrou_achat: 3400000 },
     { modele: 'Achat au-dessus du verrou', a_la_commande: null, verrou_achat: 4000000 },
     { modele: 'Forfait', a_la_commande: null, verrou_achat: null },
     { modele: 'Sans contrat', a_la_commande: null, verrou_achat: null }];

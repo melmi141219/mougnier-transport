@@ -181,7 +181,8 @@ test('la part due à la commande est bornée par la part avant l’arrivée', ()
 });
 
 test('verrou_achat : le prix d’achat verrouillé avec le contrat ne suit plus l’achat', () => {
-  assert.equal(prixVehicule({ achat: 3500000, transport: 800000, arrondi: 0, verrou_hors_douane: 4469000, verrou_douane: 2255000, verrou_achat: 3300000 }).aLaCommande, 3300000);
+  // verrouillé à 3 100 000 + 700 000 (hors douane 3 800 000 + 9 % = 4 142 000, douane 55 % = 2 090 000), achat passé ensuite à 3 400 000
+  assert.equal(prixVehicule({ achat: 3400000, transport: 700000, arrondi: 0, verrou_hors_douane: 4142000, verrou_douane: 2090000, verrou_achat: 3100000 }).aLaCommande, 3100000);
 });
 
 test('lignesJusqua refuse une ligne qui n’est pas dans le compte, au lieu de rendre un faux montant', () => {
