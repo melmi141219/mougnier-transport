@@ -97,6 +97,10 @@ test('plusieurs voitures (Carole) : une désignation par voiture, total 19 844 0
   // 6 500 000 = 3 900 000 + 2 500 000 + 100 000 des trois prix d'achat ; Maxcruz 5 995 000 − 3 900 000 ; i30 2 × (3 597 000 − 2 500 000)
   assert.deepEqual(echeancier(dernierContrat(s)), [['acompte', null, 6500000], ['achat', null, 2400000], ['solde', 'TSTU0000003', 2095000],
     ['douane', 'TSTU0000003', 3025000], ['solde', null, 2194000], ['douane', null, 3630000]]);
+  // la Maxcruz est seule dans son conteneur, les deux i30 sont ensemble (conteneur communiqué ultérieurement)
+  const remise = 'Dès la fin des démarches du transitaire, avant la remise';
+  assert.deepEqual(dernierContrat(s).echeancier.filter(x => x.type === 'douane').map(x => [x.conteneur, x.moment]),
+    [['TSTU0000003', `${remise} du véhicule`], [null, `${remise} des véhicules de ce conteneur`]]);
   await s.fermer();
 });
 
@@ -206,8 +210,11 @@ test('deux conteneurs (Alice) : prix d’achat, puis transport et douane contene
   assert.equal(d.total, 11808000);
   assert.deepEqual(d.vehicules.map(v => v.aLaCommande), [1800000, 3000000]);
   assert.equal(occurrences(texte, 'à l’arrivée de ce conteneur à Libreville'), 2);
+  // une voiture par conteneur : « du véhicule », même si le contrat en a deux
+  assert.equal(occurrences(texte, 'dès la fin des démarches du transitaire, avant la remise du véhicule.'), 2);
+  assert.ok(!texte.includes('des véhicules de ce conteneur'));
   for (const attendu of ['Acte de vente de véhicules avec', 'Transport et frais — conteneur TSTU0000001', 'Douane — conteneur TSTU0000003',
-    'Reste du prix d’achat', 'avant la remise des véhicules de ce conteneur',
+    'Reste du prix d’achat',
     'Les versements de l’Acquéreur règlent d’abord le prix d’achat des véhicules, puis leur transport, puis la douane, dans l’ordre des échéances.',
     'après paiement intégral des sommes qui le concernent et du prix d’achat des autres véhicules commandés par l’Acquéreur',
     'Chaque véhicule reste la propriété du Vendeur', 'leur transport jusqu’à Libreville et leur dédouanement',

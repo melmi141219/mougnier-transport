@@ -64,7 +64,7 @@ function lignesDeLaCommande(compte, commandeId) {
 
 // L'échéancier du contrat vient du compte du client à la date du contrat : ses lignes, réduites aux voitures de cette commande.
 // ristournes : celles des voitures de la commande ; dejaQuittance : l'argent déjà quittancé par un autre contrat du client.
-function echeancierDuContrat(compte, commandeId, pluriel, { ristournes, dejaQuittance }) {
+function echeancierDuContrat(compte, commandeId, { ristournes, dejaQuittance }) {
   const lignes = lignesDeLaCommande(compte, commandeId);
 
   // Le compte paie les lignes avec les ristournes comme avec l'argent reçu : une ristourne a sa ligne, elle n'est pas quittancée.
@@ -93,7 +93,7 @@ function echeancierDuContrat(compte, commandeId, pluriel, { ristournes, dejaQuit
     echeancier.push({ type: 'solde', conteneur: numero(s.conteneurId), libelle: `${douane ? 'Transport et frais' : 'Solde'} — conteneur ${ct}`,
       montant: s.reste, moment: 'À l’arrivée de ce conteneur à Libreville' });
     if (douane) echeancier.push({ type: 'douane', conteneur: numero(s.conteneurId), libelle: `Douane — conteneur ${ct}`, montant: douane.reste,
-      moment: `Dès la fin des démarches du transitaire, avant la remise ${pluriel ? 'des véhicules de ce conteneur' : 'du véhicule'}` });
+      moment: `Dès la fin des démarches du transitaire, avant la remise ${douane.voitures.length > 1 ? 'des véhicules de ce conteneur' : 'du véhicule'}` });
   }
   // pas de ligne à 0, sauf la dernière ligne de solde
   const dernierSolde = echeancier.findLast(x => x.type === 'solde');
@@ -149,7 +149,7 @@ export function emettreContrat(db, commandeId, utilisateur, aujourdhui, { garder
     const couvertParPapier = somme(papiers, c => somme(lignesDeLaCommande(sans, c), l => l.paye));
     const total = somme(voitures, v => v.prix.total);
     const douane = somme(voitures, v => v.prix.douane);
-    const { acompte, echeancier } = echeancierDuContrat(compte, commandeId, voitures.length > 1, {
+    const { acompte, echeancier } = echeancierDuContrat(compte, commandeId, {
       ristournes: db.prepare(`SELECT COALESCE(SUM(r.montant), 0) t FROM ristournes r JOIN vehicules v ON v.id = r.vehicule_id
         WHERE v.commande_id = ? AND r.annule = 0`).get(commandeId).t,
       dejaQuittance: couvertParPapier + db.prepare(`SELECT COALESCE(SUM(json_extract(d.donnees, '$.acompte')), 0) t FROM documents d JOIN commandes c ON c.id = d.commande_id
