@@ -457,6 +457,31 @@ test('commande passée après l’arrivée d’un autre conteneur : payer le mes
   await s.fermer();
 });
 
+test('même jour : marquer envoyé le 1er message affiché ne fait pas disparaître celui que l’argent paie avant lui', async () => {
+  const s = await demarrer();
+  const ins = (sql, ...p) => Number(s.db.prepare(sql).run(...p).lastInsertRowid);
+  const irene = ins("INSERT INTO clients (nom, telephone, cree_le) VALUES ('Irène', '077111111', '2026-10-01')");
+  const cmd = ins("INSERT INTO commandes (client_id, mode, cree_le) VALUES (?, 'deux', '2026-11-10')", irene);
+  const ct1 = ins("INSERT INTO conteneurs (numero, eta) VALUES ('TSTU0000001', '2026-12-03')");
+  const ct2 = ins("INSERT INTO conteneurs (numero, eta, date_arrivee) VALUES ('TSTU0000002', '2026-12-05', '2026-12-05')");
+  for (const [ct, modele, achat, transport] of [[ct1, 'Avante', 1800000, 800000], [ct2, 'Santa Fe', 3000000, 1600000]])
+    ins(`INSERT INTO vehicules (type, client_id, commande_id, conteneur_id, marque, modele, achat, transport)
+      VALUES ('vente', ?, ?, ?, 'Hyundai', ?, ?, ?)`, irene, cmd, ct, modele, achat, transport);
+  verser(s, irene, 4800000, '2026-11-12'); // les deux prix d'achat
+  for (const [type, ct, le] of [['solde', ct1, '2026-11-23'], ['solde', ct2, '2026-11-25'], ['arrivee', ct2, '2026-12-05']])
+    ins("INSERT INTO relances (type, client_id, conteneur_id, envoye_le, par) VALUES (?, ?, ?, ?, 'eric')", type, irene, ct, le);
+  s.db.prepare("UPDATE conteneurs SET date_arrivee = '2026-12-03' WHERE id = ?").run(ct1); // saisie le 20/12, avec sa vraie date
+  s.aujourdhui = '2026-12-20';
+  const page = () => toutesLesActions(s.db, s.aujourdhui).filter(x => x.clientId === irene && x.message).map(x => [x.type, x.conteneurId, x.montant]);
+  // affichés : le retard du 2e conteneur d'abord ; l'argent paie d'abord le transport de l'Avante (1 034 000), arrivée le 03/12
+  assert.deepEqual(page(), [['retard', ct2, 2014000], ['prevenir_arrivee', ct1, 1034000]]);
+  await s.post('/relances', { type: 'retard', client_id: irene, conteneur_id: ct2, ligne: 'solde' }, s.collab);
+  assert.deepEqual(page(), [['prevenir_arrivee', ct1, 1034000]]); // avant : plus rien, l'Avante n'était demandée par personne
+  verser(s, irene, 2014000 + 1034000, '2026-12-21');
+  assert.ok(!toutesLesActions(s.db, '2026-12-23').some(x => x.clientId === irene && x.type === 'retard'));
+  await s.fermer();
+});
+
 test('deux relances le même jour : chacune demande sa tranche, dans l’ordre de l’argent, et la payer libère son conteneur', async () => {
   const { s, ct, id, conteneur } = await prep();
   const fabrice = id('Fabrice');

@@ -108,21 +108,23 @@ export function actionsDuJour(db, aujourdhui) {
       }
     }
 
-    // Chaque message demande ce qu'il faut payer pour régler sa ligne (lignesJusqua), moins ce qu'un message du jour,
-    // déjà envoyé ou placé avant lui dans l'ordre de l'argent, demande déjà : payer les messages du jour dans l'ordre
-    // libère chaque conteneur. Un message qui n'aurait plus rien à demander attend le lendemain.
+    // Chaque message demande ce qu'il faut payer pour régler sa ligne (lignesJusqua), moins ce qu'un message du jour placé
+    // avant lui dans l'ordre de l'argent demande déjà : payer les messages du jour dans l'ordre libère chaque conteneur.
+    // Un message déjà envoyé aujourd'hui garde sa place dans cet ordre : il n'a demandé que sa tranche, pas les lignes
+    // d'un message placé avant lui. Un message qui n'aurait plus rien à demander attend le lendemain.
     const demande = new Set();
+    const envoyes = [];
     for (const r of relances.filter(r => r.client_id === id && r.envoye_le === aujourdhui)) {
       if (r.conteneur_id === null) { compte.lignes.forEach(l => demande.add(l)); continue; } // le point du compte demande tout
       const l = ligne(r.type === 'douane' || r.ligne === 'douane' ? 'douane' : 'solde', r.conteneur_id);
-      if (l) for (const x of r.type === 'douane' ? [l] : lignesJusqua(compte.lignes, l)) demande.add(x);
+      if (l) envoyes.push({ l, seule: r.type === 'douane', envoye: true });
     }
-    aEcrire.sort((a, b) => compte.lignes.indexOf(a.l) - compte.lignes.indexOf(b.l));
-    for (const { l, seule, ecrire } of aEcrire) {
+    const rang = x => compte.lignes.indexOf(x.l);
+    for (const { l, seule, ecrire, envoye } of [...envoyes, ...aEcrire].sort((a, b) => rang(a) - rang(b))) {
       const lignes = seule ? [l] : lignesJusqua(compte.lignes, l);
       const tranche = lignes.filter(x => x.reste > 0 && !demande.has(x));
       lignes.forEach(x => demande.add(x));
-      if (!tranche.length && lignes.some(x => x.reste > 0)) continue;
+      if (envoye || (!tranche.length && lignes.some(x => x.reste > 0))) continue;
       personnel(...ecrire(tranche));
     }
 
