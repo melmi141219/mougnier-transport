@@ -57,3 +57,21 @@ test('la collaboratrice enregistre le formulaire tel qu’affiché : le montant 
   assert.equal(enBase(), null);
   await s.fermer();
 });
+
+test('forfait verrouillé par un contrat : la page montre le montant à la commande du contrat, et avertit qu’un autre montant saisi ne compte pas', async () => {
+  const s = await demarrer({ donnees: true });
+  const k5 = s.db.prepare("SELECT id FROM vehicules WHERE modele = 'K5'").get().id;
+  await s.post(`/commandes/${commandeDe(s, 'Fabrice')}/contrat`, {}, s.collab); // forfait sans montant à la commande : verrouillé à 0
+  assert.equal(s.db.prepare('SELECT verrou_achat FROM vehicules WHERE id = ?').get(k5).verrou_achat, 0);
+  const page = async () => (await s.get('/vehicules/' + k5, s.collab)).text();
+  let t = await page();
+  assert.match(t, /À payer à la commande \(fixé par le contrat\)<\/td><td class="montant">0 F/);
+  assert.doesNotMatch(t, /ne comptera qu’avec un nouveau contrat/);
+  const formulaire = t.slice(t.indexOf(`action="/vehicules/${k5}"`)).split('</form>')[0];
+  const champs = Object.fromEntries([...formulaire.matchAll(/name="([^"]+)" value="([^"]*)"/g)].map(([, nom, valeur]) => [nom, valeur]));
+  assert.equal((await s.post('/vehicules/' + k5, { ...champs, a_la_commande: '2 000 000' }, s.collab)).status, 302);
+  t = await page();
+  assert.match(t, /À payer à la commande \(fixé par le contrat\)<\/td><td class="montant">0 F/); // le calcul ne change pas
+  assert.match(t, /Montant saisi à payer à la commande : 2 000 000 F\. Ce montant ne comptera qu’avec un nouveau contrat aux prix recalculés\./);
+  await s.fermer();
+});

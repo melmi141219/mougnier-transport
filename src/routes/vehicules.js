@@ -143,6 +143,8 @@ export function routesVehicules(app, { db, horloge }) {
     const photos = db.prepare(`SELECT f.id, f.nom_origine FROM fichiers f JOIN offres o ON o.id = f.offre_id
       WHERE o.vehicule_id = ? AND o.etat = 'retenue' AND f.supprime_le IS NULL ORDER BY f.id`).all(v.id);
     const prix = prixVehicule(v);
+    // Un forfait verrouillé garde le montant à la commande du contrat : un autre montant saisi ensuite ne compte pas.
+    const forfaitVerrouille = prix.forfait && v.verrou_achat != null;
     const admin = req.utilisateur.role === 'admin';
     const commandes = admin && v.type === 'vente' ? db.prepare(
       'SELECT c.id, k.nom FROM commandes c JOIN clients k ON k.id = c.client_id ORDER BY k.nom, c.id').all() : [];
@@ -163,13 +165,15 @@ export function routesVehicules(app, { db, horloge }) {
       ${prix.verrouille ? html`<p class="note">Prix client verrouillé par le contrat : il ne change plus, même si les coûts ci-dessous sont modifiés.</p>` : ''}
       <div class="defile"><table>
         ${prix.forfait ? html`<tr><td>Forfait tout compris (douane comprise)</td><td class="montant">${fcfa(prix.total)}</td></tr>
-        ${prix.aLaCommande ? html`<tr><td>À payer à la commande</td><td class="montant">${fcfa(prix.aLaCommande)}</td></tr>` : ''}` : html`
+        ${forfaitVerrouille ? html`<tr><td>À payer à la commande (fixé par le contrat)</td><td class="montant">${fcfa(prix.aLaCommande)}</td></tr>`
+          : prix.aLaCommande ? html`<tr><td>À payer à la commande</td><td class="montant">${fcfa(prix.aLaCommande)}</td></tr>` : ''}` : html`
         <tr><td>Achat en Corée</td><td class="montant">${v.achat === null ? '—' : fcfa(v.achat)}</td></tr>
         <tr><td>Transport</td><td class="montant">${v.transport === null ? '—' : fcfa(v.transport)}</td></tr>
         <tr><td>Hors douane (achat + transport + frais de 9 % ± arrondi)</td><td class="montant">${fcfa(prix.horsDouane)}</td></tr>
         <tr><td>Douane (55 % de l’achat et du transport)</td><td class="montant">${fcfa(prix.douane)}</td></tr>`}
         <tr class="total"><td>Prix client</td><td class="montant">${fcfa(prix.total)}</td></tr>
-      </table></div>` : ''}
+      </table></div>
+      ${forfaitVerrouille && (v.a_la_commande ?? 0) !== v.verrou_achat ? html`<p class="alerte">Montant saisi à payer à la commande : ${fcfa(v.a_la_commande ?? 0)}. Ce montant ne comptera qu’avec un nouveau contrat aux prix recalculés.</p>` : ''}` : ''}
 
       <h2>Étapes</h2>
       ${etapes.length ? html`<ul>${etapes.map(e => html`<li>${dateFr(e.date)} — ${libelleStatut(e.statut)} <span class="discret">(${e.par})</span></li>`)}</ul>`
