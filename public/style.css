@@ -106,6 +106,7 @@ details > summary { cursor: pointer; font-weight: 600; margin: .5rem 0; }
 .accueil .sombre :focus-visible { outline-color: var(--or-clair); }
 .accueil .barres { display: block; width: 100%; height: 100%; }
 .accueil .alerte { color: var(--texte); }
+.accueil .alertes { padding-top: 16px; }
 
 /* Héros : bonjour, point du matin, l'argent */
 .accueil .heros { background: var(--nuit); color: #fff; padding-block: 28px 40px; }

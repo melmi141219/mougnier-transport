@@ -294,3 +294,55 @@ test('l’accueil échappe le nom d’un client', async () => {
   assert.ok(!page.includes('<b>&'));
   await s.fermer();
 });
+
+// Relecture finale : un conteneur en retard n'est pas « pas en route », les alertes restent en haut de la page,
+// les voitures « à moi » déjà remises ne comptent plus comme sans client.
+test('aucune arrivée à venir : l’accueil nomme les conteneurs en retard ou sans date au lieu de dire qu’aucun n’est en route', async () => {
+  const s = await demarrer();
+  const jour = '2027-01-10';
+  const ajouter = (numero, depart, eta, arrivee, statut = 'en_mer') => {
+    const ct = Number(s.db.prepare('INSERT INTO conteneurs (numero, date_depart, eta, date_arrivee) VALUES (?, ?, ?, ?)').run(numero, depart, eta, arrivee).lastInsertRowid);
+    s.db.prepare("INSERT INTO vehicules (type, conteneur_id, marque, modele, statut) VALUES ('perso', ?, 'Kia', ?, ?)").run(ct, numero, statut);
+    return ct;
+  };
+  ajouter('B', '2026-11-20', '2027-01-07', null);
+  let t = tableauDeBord(s.db, jour);
+  assert.deepEqual(t.attente, { depassees: [{ numero: 'B', eta: '2027-01-07' }], sansDate: [] });
+  assert.equal(pointDuMatin(t)[2], 'Aucune arrivée prévue à venir : B a dépassé sa date d’arrivée prévue (07/01/2027).');
+  ajouter('E', '2027-01-05', '2026-12-30', null);
+  ajouter('D', '2026-12-20', null, null);
+  const a = ajouter('A', '2026-11-20', null, '2027-01-08', 'arrivee'); // arrivé, sans arrivée prévue saisie
+  s.db.prepare("INSERT INTO vehicules (type, conteneur_id, marque, modele, statut) VALUES ('perso', ?, 'Kia', 'remise', 'remise')").run(a);
+  t = tableauDeBord(s.db, jour);
+  assert.equal(pointDuMatin(t)[2],
+    'Aucune arrivée prévue à venir : E et B ont dépassé leur date d’arrivée prévue ; D n’a pas encore de date d’arrivée prévue.');
+  // la voiture remise ne compte plus comme sans client, ni dans son conteneur ni dans les voitures
+  const ctA = t.conteneurs.find(c => c.numero === 'A');
+  assert.deepEqual([ctA.voitures, ctA.enStock], [2, 1]);
+  assert.deepEqual([t.voitures.total, t.voitures.sansClient, t.voitures.stock.length], [5, 4, 4]);
+
+  s.aujourdhui = jour;
+  await rafale(s, 'eric');
+  const page = (await (await s.get('/', s.admin)).text()).replaceAll('\u00a0', ' ');
+  assert.ok(!page.includes('Aucun conteneur n’est en route'));
+  assert.ok(page.includes('<strong>Date dépassée pour E et B</strong>'));
+  // A : arrivé sans arrivée prévue saisie, la colonne donne sa date d'arrivée
+  assert.match(page, /href="\/conteneurs\/\d+">A<\/a>[\s\S]*?data-libelle="Arrivée prévue">08\/01\/2027<\/td>/);
+  assert.ok(page.includes('dont <b>4 sans client</b>'));
+  // les alertes de l'administrateur avant tout le reste
+  assert.ok(page.indexOf('mots de passe faux') > 0 && page.indexOf('mots de passe faux') < page.indexOf('Bonjour Eric'));
+  await s.fermer();
+});
+
+test('le point du matin sans arrivée à venir, et le pourcentage qui ne passe pas seul à la ligne', async () => {
+  const tableau = attente => ({ actions: [], argent: { enRetard: 0, clientsEnRetard: 0, reste: 0 }, prochaineArrivee: null, attente });
+  assert.equal(pointDuMatin(tableau({ depassees: [], sansDate: ['TSTU0000004'] }))[2],
+    'Aucune arrivée prévue à venir : TSTU0000004 n’a pas encore de date d’arrivée prévue.');
+  assert.equal(pointDuMatin(tableau({ depassees: [], sansDate: ['A', 'B'] }))[2],
+    'Aucune arrivée prévue à venir : A et B n’ont pas encore de date d’arrivée prévue.');
+  const s = await demarrer({ donnees: true });
+  const page = await (await s.get('/', s.admin)).text();
+  assert.doesNotMatch(page, /\d (%)/);
+  assert.match(page, /\d\u00a0%/);
+  await s.fermer();
+});

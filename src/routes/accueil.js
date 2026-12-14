@@ -1,6 +1,6 @@
 // L'accueil (maquette 1, « Terrain, l'argent d'abord ») : l'argent, la prochaine arrivée, ce qu'il faut faire aujourd'hui.
 // Aucun prix de revient, aucun won, aucun solde de partenaire : tout vient de tableauDeBord.
-import { html } from '../html.js';
+import { html, brut } from '../html.js';
 import { tableauDeBord, pointDuMatin, nombre, et, quand, somme } from '../accueil.js';
 import { alertesAdmin } from '../alertes.js';
 import { SECTIONS } from './aujourdhui.js';
@@ -48,7 +48,9 @@ export function routesAccueil(app, { db, horloge, dossierSauvegardes }) {
   app.get('/', (req, res) => {
     const jour = horloge();
     const t = tableauDeBord(db, jour);
-    const { argent: a, prochaineArrivee: p } = t;
+    const { argent: a, prochaineArrivee: p, attente } = t;
+    // les alertes de l'administrateur (attaque, sauvegarde) avant tout le reste : elles ne doivent pas passer inaperçues
+    const alertes = String(alertesAdmin(db, req.utilisateur, { horloge, dossierSauvegardes }));
     const [phrase1] = pointDuMatin(t);
     const messages = t.actions.filter(x => x.message).length;
     const groupes = SECTIONS.map(([type, titre]) => [titre, t.actions.filter(x => x.type === type)]).filter(([, g]) => g.length);
@@ -60,6 +62,7 @@ export function routesAccueil(app, { db, horloge, dossierSauvegardes }) {
     const plusGrandVendu = Math.max(0, ...premiers.map(c => c.vendu));
 
     res.page('Accueil', html`<div class="accueil">
+${alertes ? html`<div class="cadre alertes">${brut(alertes)}</div>` : ''}
 <section class="heros sombre">
   <div class="cadre">
     <h1>Bonjour ${String(req.utilisateur.nom ?? '').trim().split(/\s+/)[0]}</h1>
@@ -93,7 +96,9 @@ export function routesAccueil(app, { db, horloge, dossierSauvegardes }) {
 <nav class="reperes" aria-label="Repères du jour">
   <ul class="cadre">
     <li><a href="#conteneurs"><span>Prochaine arrivée prévue</span> <strong>${p
-      ? `${et(p.numeros)}, le ${dateFr(p.eta)}, ${quand(p.dans)}` : 'Aucun conteneur n’est en route'}</strong></a></li>
+      ? `${et(p.numeros)}, le ${dateFr(p.eta)}, ${quand(p.dans)}`
+      : attente.depassees.length ? `Date dépassée pour ${et(attente.depassees.map(c => c.numero))}`
+      : attente.sansDate.length ? `Pas encore de date pour ${et(attente.sansDate)}` : 'Aucun conteneur n’est en route'}</strong></a></li>
     <li><a href="/aujourdhui"><span>À faire aujourd’hui</span> <strong>${nombre(messages, 'message')} à envoyer</strong></a></li>
   </ul>
 </nav>
@@ -146,7 +151,7 @@ export function routesAccueil(app, { db, horloge, dossierSauvegardes }) {
         <tr role="row">
           <th role="rowheader" scope="row"><a class="numero" href="/conteneurs/${c.id}">${c.numero}</a>${c.navire ? html`<small>${c.navire}</small>` : ''}</th>
           <td role="cell" data-libelle="Départ">${c.depart ? dateFr(c.depart) : 'Pas de date'}</td>
-          <td role="cell" data-libelle="Arrivée prévue">${c.eta ? dateFr(c.eta) : 'À venir'}</td>
+          <td role="cell" data-libelle="Arrivée prévue">${c.eta ? dateFr(c.eta) : c.arrivee ? dateFr(c.arrivee) : 'À venir'}</td>
           <td role="cell" class="traversee">${traversee(c)}</td>
           <td role="cell" data-libelle="Voitures">${c.voitures}${c.enStock ? html`<small>dont ${c.enStock} sans client</small>` : ''}</td>
           <td role="cell" data-libelle="Reste dû par les clients" class="montant">${fcfa(c.resteDesClients)}</td>
@@ -167,7 +172,6 @@ export function routesAccueil(app, { db, horloge, dossierSauvegardes }) {
 
 <section class="zone a-faire sombre" id="a-faire" aria-labelledby="t-a-faire">
   <div class="cadre">
-    ${alertesAdmin(db, req.utilisateur, { horloge, dossierSauvegardes })}
     <div class="a-faire-tete">
       <div>
         <h2 id="t-a-faire">À faire aujourd’hui</h2>

@@ -65,14 +65,16 @@ export function tableauDeBord(db, jour) {
       joursDeMer: enMer ? Math.min(Math.max(joursEntre(depart, jour), 0), dureeTraversee) : null,
       dureeTraversee,
       voitures: aBord.length,
-      enStock: aBord.filter(v => v.client_id === null).length,
+      enStock: aBord.filter(v => v.client_id === null && v.statut !== 'remise').length,
       resteDesClients: somme(lignes.filter(l => l.conteneurId === id), l => l.reste),
     };
   });
 
   const attendus = conteneurs.filter(c => !c.arrivee && c.eta && c.eta >= jour);
   const eta = attendus[0]?.eta;
-  const sansClient = vehicules.filter(v => v.client_id === null);
+  // une voiture « à moi » déjà remise n'est plus sans client à vendre
+  const sansClient = pasRemises.filter(v => v.client_id === null);
+  const enAttente = conteneurs.filter(c => !c.arrivee);
 
   return {
     jour,
@@ -81,14 +83,18 @@ export function tableauDeBord(db, jour) {
     mois,
     conteneurs,
     horsConteneurs: argent.reste - somme(conteneurs, c => c.resteDesClients),
+    // sans arrivée à venir, ce qui est quand même en route : date prévue passée, ou pas encore de date
+    attente: {
+      depassees: enAttente.filter(c => c.eta && c.eta < jour).map(c => ({ numero: c.numero, eta: c.eta })),
+      sansDate: enAttente.filter(c => !c.eta).map(c => c.numero),
+    },
     prochaineArrivee: eta ? { numeros: attendus.filter(c => c.eta === eta).map(c => c.numero), eta, dans: joursEntre(jour, eta) } : null,
     voitures: {
       total: vehicules.length,
       parStatut: STATUTS.map(([statut, libelle]) => ({ statut, libelle, n: vehicules.filter(v => v.statut === statut).length }))
         .filter(s => s.n > 0),
       sansClient: sansClient.length,
-      stock: sansClient.filter(v => v.statut !== 'remise')
-        .map(v => ({ id: v.id, libelle: libelleVoiture(v), conteneur: v.numero, eta: v.eta, arrivee: v.date_arrivee })),
+      stock: sansClient.map(v => ({ id: v.id, libelle: libelleVoiture(v), conteneur: v.numero, eta: v.eta, arrivee: v.date_arrivee })),
     },
     // tri stable : à reste égal, l'ordre des noms de la requête reste
     clients: { quiDoivent: argent.clientsQuiDoivent, premiers: quiDoivent.sort((a, b) => b.reste - a.reste).slice(0, 5) },
@@ -112,7 +118,7 @@ export const et = liste => (liste.length > 1 ? `${liste.slice(0, -1).join(', ')}
 export const quand = dans => (dans === 0 ? 'aujourd’hui' : `dans ${nombre(dans, 'jour')}`);
 
 // Trois phrases : les messages à envoyer, le retard et le reste à encaisser, le prochain conteneur attendu.
-export function pointDuMatin({ actions, argent, prochaineArrivee: p }) {
+export function pointDuMatin({ actions, argent, prochaineArrivee: p, attente: { depassees = [], sansDate = [] } = {} }) {
   const messages = actions.filter(a => a.message);
   const autres = actions.length - messages.length;
   const points = nombre(autres, 'point');
@@ -126,7 +132,12 @@ export function pointDuMatin({ actions, argent, prochaineArrivee: p }) {
   const phrase2 = `${argent.enRetard ? `${fcfa(argent.enRetard)} en retard, chez ${nombre(argent.clientsEnRetard, 'client')}.`
     : 'Aucun paiement n’est en retard.'} Il reste ${fcfa(argent.reste)} à encaisser.`;
 
-  const phrase3 = !p ? 'Aucun conteneur n’est en route.'
+  const enAttente = [
+    depassees.length === 1 ? `${depassees[0].numero} a dépassé sa date d’arrivée prévue (${dateFr(depassees[0].eta)})`
+      : depassees.length ? `${et(depassees.map(c => c.numero))} ont dépassé leur date d’arrivée prévue` : '',
+    sansDate.length ? `${et(sansDate)} ${sansDate.length > 1 ? 'n’ont' : 'n’a'} pas encore de date d’arrivée prévue` : '',
+  ].filter(Boolean);
+  const phrase3 = !p ? (enAttente.length ? `Aucune arrivée prévue à venir : ${enAttente.join(' ; ')}.` : 'Aucun conteneur n’est en route.')
     : p.numeros.length === 1 ? `Le prochain conteneur attendu, ${p.numeros[0]}, arrive le ${dateFr(p.eta)}, ${quand(p.dans)}.`
     : `Les prochains conteneurs attendus, ${et(p.numeros)}, arrivent le ${dateFr(p.eta)}, ${quand(p.dans)}.`;
   return [phrase1, phrase2, phrase3];
