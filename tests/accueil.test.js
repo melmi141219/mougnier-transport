@@ -1,11 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { demarrer } from './aide.js';
 import { compteClient } from '../src/compte.js';
 import { actionsDuJour } from '../src/aujourdhui.js';
 import { tableauDeBord, pointDuMatin } from '../src/accueil.js';
 import { dateLongue, moisEnLettres, fcfa } from '../src/format.js';
 import { appliquerSuiviDu11Novembre } from '../scripts/charger-donnees.js';
+import { html } from '../src/html.js';
+import { barres } from '../src/routes/accueil.js';
 
 test('les polices sont servies par la plateforme, sans connexion', async () => {
   const s = await demarrer();
@@ -185,4 +188,61 @@ test('le point du matin : messages, retard, prochain conteneur', () => {
   assert.equal(arrivee(['TSTU0000001', 'TSTU0000002'], 25), 'Les prochains conteneurs attendus, TSTU0000001 et TSTU0000002, arrivent le 07/12/2026, dans 25 jours.');
   assert.equal(arrivee(['TSTU0000001'], 1), 'Le prochain conteneur attendu, TSTU0000001, arrive le 07/12/2026, dans 1 jour.');
   assert.equal(arrivee(['TSTU0000001'], 0), 'Le prochain conteneur attendu, TSTU0000001, arrive le 07/12/2026, aujourd’hui.');
+});
+
+// 30 mots de passe faux sur un compte, venus d'Internet, chacun depuis son bloc d'adresses (comme tests/securite.test.js) ;
+// fetch ne laisse pas choisir l'en-tête Host : on passe par node:http.
+const rafale = async (s, identifiant) => {
+  const avant = console.warn;
+  console.warn = () => {};
+  try {
+    for (let i = 0; i < 30; i++) await new Promise((ok, ko) => {
+      const hote = 'transport.mougniertech.com';
+      const req = http.request(`${s.url}/connexion`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded',
+        host: hote, origin: `https://${hote}`, 'cf-connecting-ip': `2001:db8:c${i.toString(16)}::1`, 'x-forwarded-proto': 'https' } },
+      rep => { rep.resume(); rep.on('end', ok); });
+      req.on('error', ko);
+      req.end(String(new URLSearchParams({ identifiant, mot_de_passe: 'faux' })));
+    });
+  } finally { console.warn = avant; }
+};
+
+test('l’accueil à « / » : bonjour, date, point du matin, reste à encaisser ; Aujourd’hui passe à « /aujourdhui »', async () => {
+  const s = await demarrer({ donnees: true });
+  const t = tableauDeBord(s.db, s.aujourdhui);
+  const r = await s.get('/', s.admin);
+  assert.equal(r.status, 200);
+  const page = await r.text();
+  for (const attendu of ['Bonjour Eric', dateLongue(s.aujourdhui), ...pointDuMatin(t).map(p => String(html`${p}`)), fcfa(t.argent.reste),
+    'href="/aujourdhui"', '<a href="/" aria-current="page">Accueil</a>'])
+    assert.ok(page.includes(attendu), attendu);
+  assert.doesNotMatch(page, /style="/);
+
+  const aujourdhui = await s.get('/aujourdhui', s.collab);
+  assert.equal(aujourdhui.status, 200);
+  assert.match(await aujourdhui.text(), /<h1>Aujourd’hui<\/h1>/);
+  const ct = s.db.prepare('SELECT MIN(id) AS id FROM conteneurs').get().id;
+  const envoye = await s.post('/relances', { type: 'groupe_depart', conteneur_id: ct }, s.collab);
+  assert.deepEqual([envoye.status, envoye.headers.get('location')], [302, '/aujourdhui']);
+  await s.fermer();
+});
+
+test('l’accueil : le partenaire n’y entre pas, la collaboratrice n’y voit ni alerte, ni Marges, ni won', async () => {
+  const s = await demarrer({ donnees: true });
+  const partenaire = await s.get('/', s.ayaan);
+  assert.deepEqual([partenaire.status, partenaire.headers.get('location')], [302, '/partenaire']);
+  assert.equal((await s.get('/aujourdhui', s.ayaan)).status, 403);
+  await rafale(s, 'eric');
+  const collab = await (await s.get('/', s.collab)).text();
+  for (const interdit of ['mots de passe faux', 'href="/marges"', '₩', 'style="']) assert.ok(!collab.includes(interdit), interdit);
+  const admin = await (await s.get('/', s.admin)).text();
+  assert.match(admin, /mots de passe faux/);
+  assert.doesNotMatch(admin, /style="/);
+  await s.fermer();
+});
+
+test('barres : des rect sur 1000, à la suite ; rien quand le total vaut 0', () => {
+  assert.equal(String(barres([{ valeur: 1, classe: 'a' }, { valeur: 3, classe: 'b' }], 4)), '<svg class="barres" viewBox="0 0 1000 10" '
+    + 'preserveAspectRatio="none" aria-hidden="true"><rect x="0" width="250" height="10" class="a"/><rect x="250" width="750" height="10" class="b"/></svg>');
+  assert.equal(barres([{ valeur: 5, classe: 'a' }], 0), '');
 });

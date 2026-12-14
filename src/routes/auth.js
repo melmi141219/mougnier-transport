@@ -97,7 +97,7 @@ export function routesAuth(app, { db, https }) {
     noter(echecsAdresse, ip, maintenant);
     noter(echecs, paire, maintenant);
     noter(parCompte, identifiant, maintenant);
-    // Quelqu'un essaie des mots de passe sur un vrai compte : l'administrateur le voit sur Aujourd'hui (une alerte
+    // Quelqu'un essaie des mots de passe sur un vrai compte : l'administrateur le voit sur l'accueil et Aujourd'hui (une alerte
     // au plus par compte et par quart d'heure). Rien pour un identifiant inventé : la table resterait bornée.
     if (utilisateur && recents(parCompte, identifiant, maintenant).length === ESSAIS_MAX_COMPTE) signalerAttaque(identifiant, maintenant);
 

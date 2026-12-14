@@ -105,8 +105,11 @@ const A_ENVOYER = {
   annonce_depart: ['annonce de départ pour le groupe', 'annonces de départ pour le groupe'],
   annonce_arrivee: ['annonce d’arrivée pour le groupe', 'annonces d’arrivée pour le groupe'],
 };
-const nombre = (n, singulier, pluriel = `${singulier}s`) => `${n} ${n > 1 ? pluriel : singulier}`;
-const et = liste => (liste.length > 1 ? `${liste.slice(0, -1).join(', ')} et ${liste.at(-1)}` : liste[0]);
+export const nombre = (n, singulier, pluriel = `${singulier}s`) => `${n} ${n > 1 ? pluriel : singulier}`;
+export const et = liste => (liste.length > 1 ? `${liste.slice(0, -1).join(', ')} et ${liste.at(-1)}` : liste[0]);
+
+// « aujourd’hui », « dans 1 jour », « dans 25 jours »
+export const quand = dans => (dans === 0 ? 'aujourd’hui' : `dans ${nombre(dans, 'jour')}`);
 
 // Trois phrases : les messages à envoyer, le retard et le reste à encaisser, le prochain conteneur attendu.
 export function pointDuMatin({ actions, argent, prochaineArrivee: p }) {
@@ -123,9 +126,8 @@ export function pointDuMatin({ actions, argent, prochaineArrivee: p }) {
   const phrase2 = `${argent.enRetard ? `${fcfa(argent.enRetard)} en retard, chez ${nombre(argent.clientsEnRetard, 'client')}.`
     : 'Aucun paiement n’est en retard.'} Il reste ${fcfa(argent.reste)} à encaisser.`;
 
-  const quand = p && (p.dans === 0 ? 'aujourd’hui' : `dans ${nombre(p.dans, 'jour')}`);
   const phrase3 = !p ? 'Aucun conteneur n’est en route.'
-    : p.numeros.length === 1 ? `Le prochain conteneur attendu, ${p.numeros[0]}, arrive le ${dateFr(p.eta)}, ${quand}.`
-    : `Les prochains conteneurs attendus, ${et(p.numeros)}, arrivent le ${dateFr(p.eta)}, ${quand}.`;
+    : p.numeros.length === 1 ? `Le prochain conteneur attendu, ${p.numeros[0]}, arrive le ${dateFr(p.eta)}, ${quand(p.dans)}.`
+    : `Les prochains conteneurs attendus, ${et(p.numeros)}, arrivent le ${dateFr(p.eta)}, ${quand(p.dans)}.`;
   return [phrase1, phrase2, phrase3];
 }

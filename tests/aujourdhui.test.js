@@ -22,7 +22,7 @@ const resume = actions => actions.map(a => [a.type, a.clientId ?? null, a.montan
 test('sans date d’arrivée, aucune action', async () => {
   const { s } = await prep();
   assert.deepEqual(actionsDuJour(s.db, '2026-12-01'), []);
-  assert.match(await (await s.get('/', s.collab)).text(), /Rien à faire/);
+  assert.match(await (await s.get('/aujourdhui', s.collab)).text(), /Rien à faire/);
   await s.fermer();
 });
 
@@ -169,10 +169,10 @@ test('la page affiche le lien WhatsApp, le texte à copier et le bouton « envoy
   const { s, id, conteneur } = await prep();
   conteneur({ eta: '2026-12-10' });
   s.aujourdhui = '2026-12-01';
-  let page = await (await s.get('/', s.collab)).text();
+  let page = await (await s.get('/aujourdhui', s.collab)).text();
   assert.match(page, /numéro WhatsApp manquant/);
   s.db.prepare("UPDATE clients SET telephone = '077229998' WHERE id = ?").run(id('Fabrice'));
-  page = await (await s.get('/', s.collab)).text();
+  page = await (await s.get('/aujourdhui', s.collab)).text();
   assert.match(page, /href="https:\/\/wa\.me\/24177229998\?text=Bonjour%20Fabrice/);
   assert.match(page, /data-copier="Bonjour Fabrice/);
   assert.match(page, /Marquer comme envoyé/);
@@ -212,7 +212,7 @@ test('prix d’achat : relance 3 jours après la commande, puis 7 jours après l
   assert.deepEqual([brigitte.conteneurId, brigitte.ligne], [null, 'achat']);
   assert.match(brigitte.message, /^Bonjour Brigitte, ici MOUGNIER TRANSPORT\. Voici le point sur votre véhicule\./); // « Préparer une relance »
   s.aujourdhui = '2026-11-13';
-  const page = await (await s.get('/', s.collab)).text();
+  const page = await (await s.get('/aujourdhui', s.collab)).text();
   assert.match(page, /Prix d’achat à encaisser \(4\)/);
   // « Marquer comme envoyé » : les champs du formulaire de la carte de Brigitte, renvoyés tels quels
   const carte = page.split('<section class="carte">').find(c => c.includes('Brigitte — prix d’achat à régler'));

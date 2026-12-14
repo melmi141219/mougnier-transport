@@ -21,7 +21,7 @@ export function html(morceaux, ...valeurs) {
   return new Brut(sortie);
 }
 
-const MENU = [['/', 'Aujourd’hui'], ['/clients', 'Clients'], ['/vehicules', 'Voitures'], ['/conteneurs', 'Conteneurs'], ['/catalogue', 'Gamme'], ['/matelas', 'Matelas'], ['/partenaires', 'Partenaires']];
+const MENU = [['/', 'Accueil'], ['/aujourdhui', 'Aujourd’hui'], ['/clients', 'Clients'], ['/vehicules', 'Voitures'], ['/conteneurs', 'Conteneurs'], ['/catalogue', 'Gamme'], ['/matelas', 'Matelas'], ['/partenaires', 'Partenaires']];
 const MENU_ADMIN = [['/marges', 'Marges'], ['/reglages', 'Réglages'], ['/utilisateurs', 'Comptes']];
 // Menu de chaque rôle partenaire, en anglais : uniquement des adresses de /partenaire, jamais de l'interne.
 const MENU_PARTENAIRE = {

@@ -89,8 +89,8 @@ test('30 mots de passe faux sur un vrai compte : une alerte pour l’administrat
   assert.equal(journal.length, 1, journal.join('\n'));
   assert.match(journal[0], /« eric »/);
   assert.equal(s.db.prepare('SELECT COUNT(*) n FROM alertes_connexion').get().n, 1);
-  assert.match(await (await s.get('/', s.admin)).text(), /mots de passe faux[\s\S]*« eric »|« eric »[\s\S]*mots de passe faux/);
-  assert.doesNotMatch(await (await s.get('/', s.collab)).text(), /mots de passe faux/); // la collaboratrice ne le voit pas
+  assert.match(await (await s.get('/aujourdhui', s.admin)).text(), /mots de passe faux[\s\S]*« eric »|« eric »[\s\S]*mots de passe faux/);
+  assert.doesNotMatch(await (await s.get('/aujourdhui', s.collab)).text(), /mots de passe faux/); // la collaboratrice ne le voit pas
   await s.fermer();
 });
 
@@ -132,7 +132,7 @@ test('alerte : une seule par compte et par quart d’heure, une nouvelle après'
 test('alerte : le bandeau montre 7 jours, la table s’efface après 30 jours', async () => {
   const s = await demarrer();
   s.db.prepare("INSERT INTO alertes_connexion (heure, identifiant) VALUES (?, 'eric')").run(ilYa(8 * 1440));
-  assert.doesNotMatch(await (await s.get('/', s.admin)).text(), /mots de passe faux/);
+  assert.doesNotMatch(await (await s.get('/aujourdhui', s.admin)).text(), /mots de passe faux/);
   s.db.prepare("INSERT INTO alertes_connexion (heure, identifiant) VALUES (?, 'collab')").run(ilYa(31 * 1440));
   await rafale(s, 'eric', 30);
   assert.equal(s.db.prepare("SELECT COUNT(*) n FROM alertes_connexion WHERE identifiant = 'collab'").get().n, 0);
@@ -143,7 +143,7 @@ test('alerte : le bandeau montre 7 jours, la table s’efface après 30 jours', 
 test('alerte : le bandeau ne conseille pas de changer le mot de passe depuis Comptes pendant l’attaque', async () => {
   const s = await demarrer();
   await rafale(s, 'eric', 30);
-  const page = await (await s.get('/', s.admin)).text();
+  const page = await (await s.get('/aujourdhui', s.admin)).text();
   assert.match(page, /Mon mot de passe/);
   assert.doesNotMatch(page, /changez le mot de passe de ce compte dans Comptes/);
   await s.fermer();

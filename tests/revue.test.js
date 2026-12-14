@@ -60,7 +60,7 @@ test('I3 — une pénalité impayée bloque « à remettre » et apparaît dans 
   assert.ok(!a.some(x => x.type === 'a_remettre'));
   assert.deepEqual(a.filter(x => x.type === 'penalites').map(x => x.montant), [75000]);
   s.aujourdhui = '2026-12-20';
-  assert.match(await (await s.get('/', s.collab)).text(), /Pénalités[\s\S]*?75 000 F/);
+  assert.match(await (await s.get('/aujourdhui', s.collab)).text(), /Pénalités[\s\S]*?75 000 F/);
   await s.fermer();
 });
 

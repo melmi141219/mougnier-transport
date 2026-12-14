@@ -5,6 +5,7 @@ import { html, page, pagePartenaire } from './html.js';
 import { exigerConnexion, cloisonnerPartenaires, estPartenaire, verifierOrigine, verifierHote, estSecurise } from './auth.js';
 import { Refus } from './saisie.js';
 import { routesAuth } from './routes/auth.js';
+import { routesAccueil } from './routes/accueil.js';
 import { routesAujourdhui } from './routes/aujourdhui.js';
 import { routesClients } from './routes/clients.js';
 import { routesVehicules } from './routes/vehicules.js';
@@ -64,6 +65,7 @@ export function creerApp(db, { https = false, horloge = aujourdHui, dossierSauve
   });
   app.use(cloisonnerPartenaires); // avant toute route : aucune n'a à penser aux partenaires
 
+  routesAccueil(app, contexte);
   routesAujourdhui(app, contexte);
   routesClients(app, contexte);
   routesVehicules(app, contexte);

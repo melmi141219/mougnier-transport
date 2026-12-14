@@ -95,3 +95,86 @@ dl.fiche dd { margin: 0; }
 .photos figure { margin: 0; text-align: center; }
 .vignette { display: block; width: 160px; height: 120px; object-fit: cover; border-radius: 4px; border: 1px solid var(--trait); }
 details > summary { cursor: pointer; font-weight: 600; margin: .5rem 0; }
+
+/* Accueil (maquette 1, « Terrain »). Remises à zéro sans poids (:where) : .cadre garde son centrage et son retrait.
+   Les barres sont des <svg> : leurs rect prennent leur couleur ici (fill). */
+:where(.accueil) :is(h1, h2, h3, p, ul, ol) { margin: 0; }
+:where(.accueil) :is(ul, ol) { padding: 0; list-style: none; }
+:where(.accueil) a { color: inherit; }
+:where(.accueil) :is(b, strong) { font-weight: 600; }
+.accueil :focus-visible { outline: 3px solid var(--nuit); outline-offset: 2px; }
+.accueil .sombre :focus-visible { outline-color: var(--or-clair); }
+.accueil .barres { display: block; width: 100%; height: 100%; }
+.accueil .alerte { color: var(--texte); }
+
+/* Héros : bonjour, point du matin, l'argent */
+.accueil .heros { background: var(--nuit); color: #fff; padding-block: 28px 40px; }
+.accueil .heros h1 { font: 600 2rem/1.15 var(--titres); letter-spacing: .02em; color: var(--or-clair); }
+.accueil .date { color: var(--sur-nuit); margin-top: 4px; }
+.accueil .point { margin-top: 14px; max-width: 75ch; }
+.accueil .point li + li { margin-top: 4px; }
+.accueil .heros-grille { display: grid; gap: 32px; }
+.accueil .heros h2 { font: 600 1.125rem/1.3 var(--corps); color: #fff; margin-top: 24px; }
+.accueil .chiffre-heros { font: 600 clamp(2.75rem, 15vw, 5.25rem)/1 var(--titres); white-space: nowrap; margin-top: 4px; }
+.accueil .sous-heros { color: var(--sur-nuit); margin-top: 12px; }
+.accueil .heros h3 { font: 600 1rem/1.3 var(--corps); }
+.accueil .pct { font: 600 2.75rem/1 var(--titres); margin-top: 4px; }
+/* le reçu n'est pas en or (l'or = prix d'achat) ; repère de fin pour lire la longueur totale */
+.accueil .jauge { height: 12px; background: var(--nuit-trait); border-right: 2px solid var(--sur-nuit); margin-top: 10px; }
+.accueil .j-recu { fill: var(--sur-nuit); }
+.accueil .jauge-montants { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; margin-top: 8px; color: var(--sur-nuit); }
+.accueil .jauge-montants strong { color: #fff; white-space: nowrap; }
+.accueil .tuile { border-left: 4px solid var(--or-clair); padding-left: 16px; margin-top: 28px; }
+.accueil .tuile-chiffre { font: 600 2.5rem/1.1 var(--titres); white-space: nowrap; margin-top: 4px; }
+.accueil .tuile-note { color: var(--sur-nuit); font-size: .9375rem; margin-top: 4px; }
+.accueil .retard { color: var(--sur-nuit); margin-top: 14px; }
+.accueil .retard strong { color: #fff; margin-right: 8px; }
+.accueil .etat-ok, .accueil .etat-retard { display: inline-block; font-weight: 600; padding: 1px 10px; border-radius: 3px; }
+.accueil .etat-ok { background: var(--vert-fond); color: var(--vert); }
+.accueil .etat-retard { background: #fbeceb; color: var(--rouge); }
+
+/* Bande or : repères du jour */
+.accueil .reperes { background: var(--or-clair); color: var(--nuit); }
+.accueil .reperes ul { display: flex; flex-wrap: wrap; gap: 8px 56px; padding-block: 12px; }
+.accueil .reperes a { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; text-decoration: none; }
+.accueil .reperes strong { font: 600 1.25rem/1.3 var(--titres); letter-spacing: .01em; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Sections de contenu */
+.accueil .zone { padding-block: 40px 48px; }
+.accueil .deux { display: grid; gap: 40px; }
+.accueil h2 { font: 600 1.875rem/1.15 var(--titres); letter-spacing: .01em; color: var(--nuit); }
+.accueil .zone h2::before { content: ""; display: block; width: 40px; height: 4px; background: var(--or); margin-bottom: 10px; }
+.accueil .chapo { color: var(--texte-2); margin-top: 6px; max-width: 70ch; }
+
+/* À faire aujourd'hui */
+.accueil .a-faire { background: var(--nuit); color: #fff; }
+.accueil .a-faire h2 { color: #fff; }
+.accueil .a-faire h2::before { background: var(--or-clair); }
+.accueil .a-faire-tete { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px; margin-bottom: 28px; }
+.accueil .a-faire .chapo { color: var(--sur-nuit); }
+.accueil .bouton-or { display: inline-block; background: var(--or-clair); color: var(--nuit); font-weight: 600; padding: 10px 20px; border-radius: 4px; text-decoration: none; }
+.accueil .bouton-or:hover { background: #f0cd72; }
+.accueil .a-faire h3 { font: 600 1.25rem/1.2 var(--titres); letter-spacing: .02em; color: var(--or-clair); padding-bottom: 8px; border-bottom: 2px solid var(--or-clair); }
+.accueil .messages li { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--nuit-trait); }
+.accueil .messages .montant { font-weight: 600; }
+.accueil .messages .autres { color: var(--sur-nuit); border-bottom: 0; }
+
+@media (max-width: 479px) {
+  /* sur téléphone, l'arrivée et les messages doivent apparaître sans défiler */
+  .accueil .heros { padding-block: 20px 24px; }
+  .accueil .heros-grille { gap: 24px; }
+  .accueil .heros h2 { margin-top: 16px; }
+  .accueil .recu-tete { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .accueil .pct { font-size: 2rem; margin-top: 0; }
+  .accueil .tuile { margin-top: 20px; }
+  .accueil .retard { margin-top: 10px; }
+}
+@media (max-width: 599px) {
+  .accueil .zone { padding-block: 32px 36px; }
+}
+@media (min-width: 1000px) {
+  .accueil .heros { padding-block: 32px 48px; }
+  .accueil .heros-grille { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 56px; align-items: end; }
+  .accueil .chiffre-heros { font-size: clamp(5rem, 8.2vw, 7rem); }
+  .accueil .deux { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 72px; }
+}
