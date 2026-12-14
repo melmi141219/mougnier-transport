@@ -246,3 +246,51 @@ test('barres : des rect sur 1000, à la suite ; rien quand le total vaut 0', () 
     + 'preserveAspectRatio="none" aria-hidden="true"><rect x="0" width="250" height="10" class="a"/><rect x="250" width="750" height="10" class="b"/></svg>');
   assert.equal(barres([{ valeur: 5, classe: 'a' }], 0), '');
 });
+
+test('l’accueil : l’argent par nature et par mois, les conteneurs, les voitures sans client, les clients qui doivent', async () => {
+  const s = await demarrer({ donnees: true });
+  appliquerSuiviDu11Novembre(s.db, { date: '2026-11-11' });
+  s.aujourdhui = '2026-11-13';
+  const t = tableauDeBord(s.db, s.aujourdhui);
+  const page = await (await s.get('/', s.admin)).text();
+  const echappe = texte => String(html`${texte}`);
+  assert.ok(t.conteneurs.length > 0 && t.voitures.stock.length > 0 && t.clients.premiers.length > 0);
+  // chaque conteneur a sa ligne, avec ce que doivent ses clients
+  const ligne = (debut, fin) => page.slice(page.indexOf(debut), page.indexOf(fin, page.indexOf(debut)));
+  for (const c of t.conteneurs)
+    assert.ok(ligne(`href="/conteneurs/${c.id}">${c.numero}</a>`, '</tr>').includes(fcfa(c.resteDesClients)), c.numero);
+  for (const m of t.mois) assert.ok(page.includes(moisEnLettres(m.mois)), m.mois);
+  const [premier] = t.clients.premiers;
+  assert.ok(ligne(`href="/clients/${premier.id}">${echappe(premier.nom)}</a>`, '</li>').includes(fcfa(premier.reste)));
+  assert.ok(page.includes('Voitures sans client (à moi)'));
+  assert.ok(page.includes(fcfa(t.argent.parNature.achat)));
+  // dans l'ordre de la spec : l'argent, les conteneurs, À faire, puis les voitures et les clients
+  const ordre = ['Ce reste, par nature', 'id="conteneurs"', 'id="a-faire"', 'Clients qui doivent le plus'].map(x => page.indexOf(x));
+  assert.ok(ordre.every((n, i) => n > 0 && (i === 0 || ordre[i - 1] < n)), String(ordre));
+  assert.doesNotMatch(page, /style="|NaN|undefined/);
+  await s.fermer();
+});
+
+test('l’accueil sur une base vide : des zéros, aucun conteneur, ni NaN ni undefined', async () => {
+  const s = await demarrer();
+  const r = await s.get('/', s.admin);
+  assert.equal(r.status, 200);
+  const page = (await r.text()).replaceAll('\u00a0', ' ');
+  for (const attendu of ['0 F', '0 %', '<li>Aucun conteneur n’est en route.</li>', '<p class="chapo">Aucun conteneur n’est en route.</p>',
+    'Aucun client ne doit d’argent.']) assert.ok(page.includes(attendu), attendu);
+  assert.doesNotMatch(page, /NaN|undefined|style="/);
+  await s.fermer();
+});
+
+test('l’accueil échappe le nom d’un client', async () => {
+  const s = await demarrer();
+  const ins = (sql, ...p) => Number(s.db.prepare(sql).run(...p).lastInsertRowid);
+  const zoe = ins("INSERT INTO clients (nom, cree_le) VALUES ('Zoé <b>&', '2026-11-01')");
+  const commande = ins("INSERT INTO commandes (client_id, cree_le) VALUES (?, '2026-11-01')", zoe);
+  ins("INSERT INTO vehicules (type, client_id, commande_id, marque, modele, achat, transport) VALUES ('vente', ?, ?, 'Kia', 'Rio', 2000000, 800000)", zoe, commande);
+  assert.equal(tableauDeBord(s.db, s.aujourdhui).clients.premiers[0].id, zoe);
+  const page = await (await s.get('/', s.admin)).text();
+  assert.ok(page.includes(`href="/clients/${zoe}">Zoé &lt;b&gt;&amp;</a>`));
+  assert.ok(!page.includes('<b>&'));
+  await s.fermer();
+});

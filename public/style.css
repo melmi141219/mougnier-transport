@@ -159,6 +159,95 @@ details > summary { cursor: pointer; font-weight: 600; margin: .5rem 0; }
 .accueil .messages .montant { font-weight: 600; }
 .accueil .messages .autres { color: var(--sur-nuit); border-bottom: 0; }
 
+/* Tableaux de l'accueil : sans le style des tableaux des autres pages (fond blanc, en-têtes en capitales) */
+:where(.accueil) table { background: none; }
+:where(.accueil) :is(th, td) { padding: 0; border: 0; font-size: inherit; letter-spacing: normal; text-transform: none; color: inherit; white-space: normal; }
+.accueil .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.accueil .blanc { background: #fff; }
+.accueil .suite { margin-top: 16px; }
+.accueil .suite a { color: var(--nuit); font-weight: 600; text-underline-offset: 3px; }
+.accueil .notes { margin-top: 16px; color: var(--texte-2); font-size: .9375rem; max-width: 80ch; }
+.accueil .pastille { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 8px; vertical-align: -1px; }
+/* une classe par couleur : background pour les pastilles, fill pour les rect des barres */
+.accueil .s-achat { background: var(--achat); fill: var(--achat); }
+.accueil .s-transport { background: var(--transport); fill: var(--transport); }
+.accueil .s-douane { background: var(--douane); fill: var(--douane); }
+.accueil .s-penalite { background: var(--rouge); fill: var(--rouge); }
+.accueil .c-reste, .accueil .nuit { background: var(--nuit); fill: var(--nuit); }
+.accueil .c-recu { background: var(--recu-clair); fill: var(--recu-clair); }
+
+/* Reste par nature */
+.accueil .segments { height: 8px; margin-top: 20px; }
+.accueil .nature { margin-top: 10px; }
+.accueil .nature :is(th, td) { padding: 10px 0; border-bottom: 1px solid var(--trait); text-align: left; font-weight: 400; vertical-align: top; }
+.accueil .nature td { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; padding-left: 12px; }
+.accueil .nature td.montant { font-weight: 600; }
+.accueil .nature td.part { width: 4.5rem; color: var(--texte-2); }
+.accueil .nature small { display: block; margin-left: 20px; color: var(--texte-2); font-size: .875rem; }
+.accueil .nature tfoot :is(th, td) { font-weight: 600; border-bottom: 0; border-top: 2px solid var(--nuit); }
+
+/* Encaissé par mois */
+.accueil .mois { margin-top: 14px; }
+.accueil .mois li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--trait); }
+.accueil .mois-nom { font-weight: 600; }
+.accueil .mois small { display: block; font-weight: 400; font-size: .875rem; color: var(--texte-2); }
+.accueil .mois .montant { font-weight: 600; text-align: right; }
+.accueil .barre { display: block; grid-column: 1 / -1; order: 1; height: 16px; border-left: 1px solid var(--texte-2); }
+
+/* Conteneurs */
+.accueil .conteneurs table { margin-top: 20px; }
+.accueil .conteneurs :is(th, td) { text-align: left; font-weight: 400; vertical-align: top; }
+.accueil .conteneurs thead th { font-size: .875rem; font-weight: 600; color: var(--texte-2); }
+.accueil .conteneurs .numero { display: block; font: 600 1.375rem/1.2 var(--titres); letter-spacing: .02em; color: var(--nuit); }
+.accueil .conteneurs small { display: block; font-size: .875rem; color: var(--texte-2); }
+.accueil .conteneurs td.montant { font-weight: 600; }
+.accueil .trajet { height: 8px; background: var(--trait); border-right: 2px solid var(--texte-2); margin-top: 8px; }
+.accueil .conteneurs tfoot :is(th, td) { font-weight: 600; }
+
+/* Voitures */
+.accueil .grand-nombre { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; margin-top: 12px; }
+.accueil .grand-nombre strong { font: 600 4rem/1 var(--titres); color: var(--nuit); }
+.accueil .statuts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 20px; }
+.accueil .statuts li { border-top: 4px solid var(--nuit); padding-top: 8px; }
+.accueil .statuts strong { display: block; font: 600 2.5rem/1.1 var(--titres); color: var(--nuit); }
+.accueil .statuts span { font-size: .9375rem; }
+.accueil .stock-titre { font: 600 1.25rem/1.2 var(--titres); letter-spacing: .02em; color: var(--nuit); margin-top: 28px; }
+.accueil .stock { margin-top: 8px; }
+.accueil .stock :is(th, td) { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--trait); text-align: left; font-weight: 400; vertical-align: top; }
+.accueil .stock :is(th, td):last-child { padding-right: 0; }
+.accueil .stock thead th { font-size: .875rem; font-weight: 600; color: var(--texte-2); border-bottom: 2px solid var(--nuit); vertical-align: bottom; }
+
+/* Clients */
+.accueil .legende { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-top: 16px; font-size: .9375rem; }
+.accueil .clients { margin-top: 6px; }
+.accueil .clients li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--trait); }
+.accueil .client-nom { font-weight: 600; }
+.accueil .clients .montant { font-weight: 600; text-align: right; }
+.accueil .clients .montant small { font-weight: 400; font-size: .875rem; color: var(--texte-2); }
+.accueil .client-barre { grid-column: 1 / -1; display: block; height: 12px; border-left: 1px solid var(--texte-2); }
+.accueil .client-detail { grid-column: 1 / -1; font-size: .875rem; color: var(--texte-2); }
+
+@media (max-width: 859px) {
+  /* le tableau des conteneurs devient une fiche par conteneur */
+  .accueil .conteneurs thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .accueil .conteneurs :is(table, tbody, tfoot) { display: block; }
+  .accueil .conteneurs tr { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; padding: 16px 0; border-top: 1px solid var(--trait); }
+  .accueil .conteneurs tbody tr:first-child, .accueil .conteneurs tfoot tr { border-top: 2px solid var(--nuit); }
+  .accueil .conteneurs :is(th, td) { display: block; }
+  .accueil .conteneurs :is(th[scope="row"], td.traversee) { grid-column: 1 / -1; }
+  .accueil .conteneurs td[data-libelle]::before { content: attr(data-libelle); display: block; font-size: .8125rem; color: var(--texte-2); font-weight: 400; }
+  .accueil .conteneurs td.vide { display: none; }
+}
+@media (min-width: 860px) {
+  .accueil .conteneurs :is(th, td) { padding: 14px 12px; border-bottom: 1px solid var(--trait); }
+  .accueil .conteneurs :is(th, td):first-child { padding-left: 0; }
+  .accueil .conteneurs :is(th, td):last-child { padding-right: 0; text-align: right; }
+  .accueil .conteneurs thead th { border-bottom: 2px solid var(--nuit); vertical-align: bottom; }
+  .accueil .conteneurs td.traversee { width: 27%; }
+  .accueil .conteneurs tfoot :is(th, td) { border-bottom: 0; border-top: 2px solid var(--nuit); }
+  .accueil .conteneurs tbody tr:last-child :is(th, td) { border-bottom: 0; }
+}
+
 @media (max-width: 479px) {
   /* sur téléphone, l'arrivée et les messages doivent apparaître sans défiler */
   .accueil .heros { padding-block: 20px 24px; }
@@ -171,10 +260,14 @@ details > summary { cursor: pointer; font-weight: 600; margin: .5rem 0; }
 }
 @media (max-width: 599px) {
   .accueil .zone { padding-block: 32px 36px; }
+  .accueil .statuts { gap: 12px; }
+  .accueil .statuts span { font-size: .875rem; }
 }
 @media (min-width: 1000px) {
   .accueil .heros { padding-block: 32px 48px; }
   .accueil .heros-grille { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 56px; align-items: end; }
   .accueil .chiffre-heros { font-size: clamp(5rem, 8.2vw, 7rem); }
   .accueil .deux { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 72px; }
+  .accueil .mois li { grid-template-columns: 11.5rem minmax(0, 1fr) 8rem; }
+  .accueil .barre { grid-column: auto; order: 0; }
 }

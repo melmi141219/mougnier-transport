@@ -6,7 +6,7 @@ import { SECTIONS } from './routes/aujourdhui.js';
 import { STATUTS, libelleVoiture } from './libelles.js';
 import { fcfa, dateFr, joursEntre, ajouterJours } from './format.js';
 
-const somme = (liste, f) => liste.reduce((s, x) => s + f(x), 0);
+export const somme = (liste, f) => liste.reduce((s, x) => s + f(x), 0);
 
 export function tableauDeBord(db, jour) {
   const argent = { vendu: 0, regle: 0, reste: 0, aPayerMaintenant: 0, enRetard: 0,
