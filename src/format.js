@@ -76,6 +76,19 @@ export function dateFr(iso) {
   return iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '';
 }
 
+const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+const majuscule = texte => texte[0].toUpperCase() + texte.slice(1);
+
+// '2026-12-10' → 'Jeudi 10 décembre 2026' ; le premier du mois : 'Vendredi 1er janvier 2027'.
+export function dateLongue(iso) {
+  const jour = +iso.slice(8, 10);
+  return majuscule(`${JOURS[new Date(enUTC(iso)).getUTCDay()]} ${jour === 1 ? '1er' : jour} ${MOIS[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}`);
+}
+
+// '2026-12' → 'Décembre 2026'
+export const moisEnLettres = mois => majuscule(`${MOIS[+mois.slice(5, 7) - 1]} ${mois.slice(0, 4)}`);
+
 export function aujourdHui() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

@@ -5,7 +5,7 @@ import { exigerAdmin } from '../auth.js';
 import { Refus, entier, parmi } from '../saisie.js';
 import { derniereSauvegarde } from '../../scripts/sauvegarde.js';
 
-const SECTIONS = [
+export const SECTIONS = [
   ['retard', 'Paiements en retard'],
   ['relance_solde', 'Soldes à relancer avant l’arrivée'],
   ['relance_achat', 'Prix d’achat à encaisser'],
