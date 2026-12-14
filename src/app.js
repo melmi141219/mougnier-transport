@@ -55,8 +55,8 @@ export function creerApp(db, { https = false, horloge = aujourdHui, dossierSauve
   app.use(exigerConnexion(db, https));
   app.use((req, res, next) => {
     const anglais = estPartenaire(req.utilisateur); // tout ce qu'un partenaire lit est en anglais, dans sa mise en page
-    res.page = (titre, contenu, { actif = '', statut = 200 } = {}) =>
-      res.status(statut).send((anglais ? pagePartenaire : page)({ titre, utilisateur: req.utilisateur, actif, contenu }));
+    res.page = (titre, contenu, { actif = '', statut = 200, pleinePage = false } = {}) =>
+      res.status(statut).send((anglais ? pagePartenaire : page)({ titre, utilisateur: req.utilisateur, actif, contenu, pleinePage }));
     res.refuser = (statut, message) => res.page(anglais ? 'Action not possible' : 'Action impossible',
       html`<p class="alerte">${message}</p><p><button type="button" class="bouton secondaire" data-retour>${anglais ? 'Back' : 'Retour'}</button></p>`,
       { statut });

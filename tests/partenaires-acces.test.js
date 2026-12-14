@@ -272,8 +272,8 @@ test('chaque partenaire a sa page d’accueil', async () => {
   assert.doesNotMatch(ayaan, /container/i);
   assert.match(george, /container/);
   assert.doesNotMatch(george, /offer/i);
-  assert.match(ayaan, /<nav><a href="\/partenaire" class="actif">Home<\/a><a href="\/partenaire\/offres" class="">My offers<\/a><a href="\/partenaire\/voitures" class="">Ordered cars<\/a><a href="\/partenaire\/paiements" class="">Payments<\/a><\/nav>/);
-  assert.match(george, /<nav><a href="\/partenaire" class="actif">Home<\/a><a href="\/partenaire\/conteneurs" class="">Containers<\/a><a href="\/partenaire\/paiements" class="">Payments<\/a><\/nav>/);
+  assert.match(ayaan, /<ul class="cadre"><li><a href="\/partenaire" aria-current="page">Home<\/a><\/li><li><a href="\/partenaire\/offres">My offers<\/a><\/li><li><a href="\/partenaire\/voitures">Ordered cars<\/a><\/li><li><a href="\/partenaire\/paiements">Payments<\/a><\/li><\/ul>/);
+  assert.match(george, /<ul class="cadre"><li><a href="\/partenaire" aria-current="page">Home<\/a><\/li><li><a href="\/partenaire\/conteneurs">Containers<\/a><\/li><li><a href="\/partenaire\/paiements">Payments<\/a><\/li><\/ul>/);
   await s.fermer();
 });
 
@@ -283,7 +283,7 @@ test('les comptes internes gardent leurs pages en français', async () => {
     const page = await (await s.get('/mon-mot-de-passe', cookie)).text();
     assert.match(page, /<html lang="fr">/);
     assert.match(page, /<h1>Mon mot de passe<\/h1>[\s\S]*Mot de passe actuel[\s\S]*Nouveau mot de passe[\s\S]*10 caractères au moins[\s\S]*Changer mon mot de passe/);
-    assert.match(page, /<a class="marque" href="\/">[\s\S]*<a href="\/clients" class="">Clients<\/a>[\s\S]*<button class="lien">Déconnexion<\/button>/);
+    assert.match(page, /<a class="marque" href="\/">[\s\S]*<button class="lien">Déconnexion<\/button>[\s\S]*<a href="\/clients">Clients<\/a>/);
     const court = await s.post('/mon-mot-de-passe', { actuel: motDePasse, nouveau: 'court' }, cookie);
     assert.deepEqual([court.status, /Le mot de passe doit faire au moins 10 caractères\./.test(await court.text())], [400, true]);
     const faux = await s.post('/mon-mot-de-passe', { actuel: 'faux', nouveau: 'assez-long-12' }, cookie);

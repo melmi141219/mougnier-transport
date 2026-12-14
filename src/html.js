@@ -29,7 +29,7 @@ const MENU_PARTENAIRE = {
   transporteur: [['/partenaire', 'Home'], ['/partenaire/conteneurs', 'Containers'], ['/partenaire/paiements', 'Payments']],
 };
 
-function gabarit({ langue, accueil, liens, deconnexion, titre, utilisateur, actif, contenu }) {
+function gabarit({ langue, accueil, liens, evitement, navigation, deconnexion, titre, utilisateur, actif, contenu, pleinePage }) {
   return String(html`<!doctype html>
 <html lang="${langue}">
 <head>
@@ -39,16 +39,19 @@ function gabarit({ langue, accueil, liens, deconnexion, titre, utilisateur, acti
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header class="bandeau">
-  <a class="marque" href="${accueil}"><strong>MT</strong> MOUGNIER TRANSPORT</a>
-  ${utilisateur ? html`<nav>${liens.map(([href, nom]) => html`<a href="${href}" class="${href === actif ? 'actif' : ''}">${nom}</a>`)}</nav>
-  <form class="session" method="post" action="/deconnexion">
+<a class="evitement" href="#contenu">${evitement}</a>
+<header class="entete">
+  <div class="cadre entete-haut">
+  <a class="marque" href="${accueil}"><strong>MT</strong>MOUGNIER TRANSPORT</a>
+  ${utilisateur ? html`<form class="session" method="post" action="/deconnexion">
     <a href="/mon-mot-de-passe">${utilisateur.nom}</a>
     <button class="lien">${deconnexion}</button>
   </form>` : ''}
+  </div>
+  ${utilisateur ? html`<nav class="menu" aria-label="${navigation}"><ul class="cadre">${liens.map(([href, nom]) =>
+    html`<li><a href="${href}"${href === actif ? brut(' aria-current="page"') : ''}>${nom}</a></li>`)}</ul></nav>` : ''}
 </header>
-<main>
-<h1>${titre}</h1>
+<main id="contenu"${pleinePage ? brut(' class="pleine"') : ''}>${pleinePage ? '' : html`<h1>${titre}</h1>`}
 ${contenu}
 </main>
 <script src="/app.js" defer></script>
@@ -56,14 +59,17 @@ ${contenu}
 </html>`);
 }
 
-export function page({ titre, utilisateur = null, actif = '', contenu }) {
+// pleinePage : le contenu prend toute la largeur et porte son propre <h1>.
+export function page({ titre, utilisateur = null, actif = '', contenu, pleinePage = false }) {
   const liens = utilisateur ? [...MENU, ...(utilisateur.role === 'admin' ? MENU_ADMIN : [])] : [];
-  return gabarit({ langue: 'fr', accueil: '/', liens, deconnexion: 'Déconnexion', titre, utilisateur, actif, contenu });
+  return gabarit({ langue: 'fr', accueil: '/', liens, evitement: 'Aller au contenu', navigation: 'Navigation principale',
+    deconnexion: 'Déconnexion', titre, utilisateur, actif, contenu, pleinePage });
 }
 
 // Tout ce qu'un partenaire voit : en anglais, avec le menu de son rôle, sans aucun lien vers l'interne.
-export function pagePartenaire({ titre, utilisateur, actif = '', contenu }) {
-  return gabarit({ langue: 'en', accueil: '/partenaire', liens: MENU_PARTENAIRE[utilisateur.role], deconnexion: 'Log out', titre, utilisateur, actif, contenu });
+export function pagePartenaire({ titre, utilisateur, actif = '', contenu, pleinePage = false }) {
+  return gabarit({ langue: 'en', accueil: '/partenaire', liens: MENU_PARTENAIRE[utilisateur.role], evitement: 'Skip to content',
+    navigation: 'Main navigation', deconnexion: 'Log out', titre, utilisateur, actif, contenu, pleinePage });
 }
 
 // Petits éléments de formulaire, partagés par tous les écrans.
