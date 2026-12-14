@@ -4,7 +4,11 @@ import { html, brut } from '../html.js';
 import { tableauDeBord, pointDuMatin, nombre, et, quand, somme } from '../accueil.js';
 import { alertesAdmin } from '../alertes.js';
 import { SECTIONS } from './aujourdhui.js';
-import { fcfa, dateFr, dateLongue, moisEnLettres } from '../format.js';
+import { fcfa as francs, dateFr, dateLongue, moisEnLettres } from '../format.js';
+
+// Un montant ne se coupe jamais en fin de ligne : espaces insécables entre les milliers et avant « F ».
+const insecables = texte => texte.replace(/(\d) (?=\d{3}(?!\d)|F\b)/g, '$1\u00a0');
+const fcfa = n => insecables(francs(n));
 
 // Barres horizontales : la règle de sécurité du site refuse les style="width:…", les longueurs sont donc des attributs
 // d'un <svg>. Chaque part suit la précédente, sa couleur vient de sa classe (public/style.css).
@@ -51,7 +55,8 @@ export function routesAccueil(app, { db, horloge, dossierSauvegardes }) {
     const { argent: a, prochaineArrivee: p, attente } = t;
     // les alertes de l'administrateur (attaque, sauvegarde) avant tout le reste : elles ne doivent pas passer inaperçues
     const alertes = String(alertesAdmin(db, req.utilisateur, { horloge, dossierSauvegardes }));
-    const [phrase1] = pointDuMatin(t);
+    const point = pointDuMatin(t).map(insecables);
+    const [phrase1] = point;
     const messages = t.actions.filter(x => x.message).length;
     const groupes = SECTIONS.map(([type, titre]) => [titre, t.actions.filter(x => x.type === type)]).filter(([, g]) => g.length);
     const natures = NATURES.filter(([cle]) => cle !== 'penalite' || a.parNature.penalite > 0);
@@ -67,7 +72,7 @@ ${alertes ? html`<div class="cadre alertes">${brut(alertes)}</div>` : ''}
   <div class="cadre">
     <h1>Bonjour ${String(req.utilisateur.nom ?? '').trim().split(/\s+/)[0]}</h1>
     <p class="date"><time datetime="${jour}">${dateLongue(jour)}</time></p>
-    <ul class="point">${pointDuMatin(t).map(phrase => html`<li>${phrase}</li>`)}</ul>
+    <ul class="point">${point.map(phrase => html`<li>${phrase}</li>`)}</ul>
     <div class="heros-grille">
       <div>
         <h2>Reste à encaisser</h2>

@@ -212,7 +212,7 @@ test('l’accueil à « / » : bonjour, date, point du matin, reste à encaisser
   const t = tableauDeBord(s.db, s.aujourdhui);
   const r = await s.get('/', s.admin);
   assert.equal(r.status, 200);
-  const page = await r.text();
+  const page = (await r.text()).replaceAll('\u00a0', ' '); // montants en espaces insécables
   for (const attendu of ['Bonjour Eric', dateLongue(s.aujourdhui), ...pointDuMatin(t).map(p => String(html`${p}`)), fcfa(t.argent.reste),
     'href="/aujourdhui"', '<a href="/" aria-current="page">Accueil</a>'])
     assert.ok(page.includes(attendu), attendu);
@@ -252,7 +252,7 @@ test('l’accueil : l’argent par nature et par mois, les conteneurs, les voitu
   appliquerSuiviDu11Novembre(s.db, { date: '2026-11-11' });
   s.aujourdhui = '2026-11-13';
   const t = tableauDeBord(s.db, s.aujourdhui);
-  const page = await (await s.get('/', s.admin)).text();
+  const page = (await (await s.get('/', s.admin)).text()).replaceAll('\u00a0', ' '); // montants en espaces insécables
   const echappe = texte => String(html`${texte}`);
   assert.ok(t.conteneurs.length > 0 && t.voitures.stock.length > 0 && t.clients.premiers.length > 0);
   // chaque conteneur a sa ligne, avec ce que doivent ses clients
@@ -344,5 +344,16 @@ test('le point du matin sans arrivée à venir, et le pourcentage qui ne passe p
   const page = await (await s.get('/', s.admin)).text();
   assert.doesNotMatch(page, /\d (%)/);
   assert.match(page, /\d\u00a0%/);
+  await s.fermer();
+});
+
+test('l’accueil : un montant ne se coupe jamais en fin de ligne', async () => {
+  const s = await demarrer({ donnees: true });
+  appliquerSuiviDu11Novembre(s.db, { date: '2026-11-11' });
+  s.aujourdhui = '2026-11-13';
+  const t = tableauDeBord(s.db, s.aujourdhui);
+  const page = await (await s.get('/', s.admin)).text();
+  assert.ok(page.includes(`Il reste ${fcfa(t.argent.reste).replaceAll(' ', '\u00a0')} à encaisser.`));
+  assert.doesNotMatch(page, /\d \d{3}(?!\d)|\d F\b/); // ni entre les milliers, ni avant « F »
   await s.fermer();
 });
