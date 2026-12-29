@@ -103,7 +103,9 @@ test('galerie de la fiche : chaque photo entière, et un appui l’ouvre en gran
   const fiche = await lire(s, `/a-vendre/${id}`);
   assert.ok(fiche.texte.includes(`<a class="fluide" href="/a-vendre/photos/${photo}"><img src="/a-vendre/photos/${photo}" `
     + 'alt="Kia Picanto full option 2019" loading="lazy"></a>'), fiche.texte);
+  assert.ok(fiche.texte.includes('<div class="photos galerie">')); // au téléphone, elles défilent de côté : le prix reste en haut
   const css = await (await s.get('/style.css')).text();
+  assert.match(css, /max-width: 599px\) \{\s*\.galerie \{[^}]*overflow-x: auto/);
   const regles = css.match(/\.photos \.fluide[^{]*\{[^}]*\}/g);
   assert.ok(regles?.length, 'règle .photos .fluide');
   assert.doesNotMatch(regles.join(''), /aspect-ratio|object-fit/); // une photo en hauteur n'est pas rognée

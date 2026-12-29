@@ -43,7 +43,7 @@ export function routesVitrine(app, { db, horloge, dossierFichiers }) {
     const details = [['Année', a.annee], ['Kilométrage', a.kilometrage != null ? km(a.kilometrage) : null], ['Couleur', a.couleur],
       ['Énergie et boîte', a.energie_boite]].filter(([, valeur]) => valeur != null);
     repondre(res, statut, libelle, html`
-      ${galerie.length ? html`<div class="photos">${galerie.map(p =>
+      ${galerie.length ? html`<div class="photos galerie">${galerie.map(p =>
         html`<a class="fluide" href="/a-vendre/photos/${p.id}"><img src="/a-vendre/photos/${p.id}" alt="${libelle}" loading="lazy"></a>`)}</div>` : ''}
       <section class="carte">
         <p class="prix">${fcfa(a.prix)}</p>
