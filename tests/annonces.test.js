@@ -200,3 +200,57 @@ test('partenaires refusés, et aucun style en ligne', async () => {
   }
   await s.fermer();
 });
+
+test('vendue : une voiture à moi sans client ne se vend pas d’ici, et une annonce vendue garde sa voiture', async () => {
+  const s = await demarrer({ donnees: true });
+  const libre = s.db.prepare("SELECT id FROM vehicules WHERE type = 'perso' AND version = 'full option'").get().id;
+  const id = await creer(s, { vehicule_id: String(libre) });
+  await photo(s, id);
+  assert.equal((await changer(s, id, 'en_ligne')).status, 302);
+  const refus = await changer(s, id, 'vendue');
+  assert.equal(refus.status, 400);
+  assert.match(await refus.text(), /validez une demande/);
+  assert.equal(annonce(s, id).etat, 'en_ligne');
+  // vendue par un autre chemin (script), la voiture n'est plus proposée à une nouvelle annonce
+  s.db.prepare("UPDATE annonces SET etat = 'vendue' WHERE id = ?").run(id);
+  assert.doesNotMatch(await (await s.get('/annonces', s.collab)).text(), option(libre));
+  // la voiture a son client : l'annonce peut passer vendue
+  s.db.prepare("UPDATE annonces SET etat = 'en_ligne' WHERE id = ?").run(id);
+  s.db.prepare("UPDATE vehicules SET type = 'vente', client_id = (SELECT id FROM clients LIMIT 1) WHERE id = ?").run(libre);
+  assert.equal((await changer(s, id, 'vendue')).status, 302);
+  await s.fermer();
+});
+
+test('remettre en ligne : refusé si une autre annonce a pris la voiture, qui reste liée', async () => {
+  const s = await demarrer({ donnees: true });
+  const x = s.db.prepare("SELECT id FROM vehicules WHERE type = 'perso' AND version = 'full option'").get().id;
+  const a = await creer(s, { vehicule_id: String(x) });
+  await photo(s, a);
+  assert.equal((await changer(s, a, 'en_ligne')).status, 302);
+  assert.equal((await changer(s, a, 'retiree')).status, 302);
+  const b = await creer(s, { vehicule_id: String(x) });
+  assert.equal(annonce(s, b).vehicule_id, x);
+  await photo(s, b);
+  assert.equal((await changer(s, b, 'en_ligne')).status, 302);
+  const refus = await changer(s, a, 'en_ligne');
+  assert.equal(refus.status, 400);
+  assert.match(await refus.text(), /déjà sur une autre annonce ou n’est plus libre/);
+  assert.equal(annonce(s, a).etat, 'retiree');
+  // la fiche de A montre toujours sa voiture, et l'enregistrer ne la détache pas
+  assert.match(await (await s.get(`/annonces/${a}`, s.collab)).text(), new RegExp(`<option value="${x}" selected>`));
+  assert.equal((await s.post(`/annonces/${a}`, { ...ANNONCE, prix: '4 700 000', vehicule_id: String(x) }, s.collab)).status, 302);
+  assert.deepEqual([annonce(s, a).prix, annonce(s, a).vehicule_id], [4700000, x]);
+  await s.fermer();
+});
+
+test('réservée puis remise en ligne : la voiture du client reste liée quand on modifie l’annonce', async () => {
+  const s = await demarrer({ donnees: true });
+  const vente = s.db.prepare("SELECT id FROM vehicules WHERE type = 'vente' AND client_id IS NOT NULL LIMIT 1").get().id;
+  const id = await creer(s);
+  s.db.prepare("UPDATE annonces SET etat = 'reservee', vehicule_id = ? WHERE id = ?").run(vente, id);
+  assert.equal((await changer(s, id, 'en_ligne')).status, 302);
+  assert.match(await (await s.get(`/annonces/${id}`, s.collab)).text(), new RegExp(`<option value="${vente}" selected>`));
+  assert.equal((await s.post(`/annonces/${id}`, { ...ANNONCE, prix: '4 900 000', vehicule_id: String(vente) }, s.collab)).status, 302);
+  assert.deepEqual([annonce(s, id).prix, annonce(s, id).vehicule_id], [4900000, vente]);
+  await s.fermer();
+});

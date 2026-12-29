@@ -63,11 +63,12 @@ export function routesAnnonces(app, { db, horloge, dossierFichiers }) {
   // Voitures qu'une annonce peut vendre : à moi, sans client, ni annulées ni remises, et pas déjà sur une autre annonce ouverte.
   const voituresLibres = (annonceId = null) => db.prepare(`SELECT v.id, v.marque, v.modele, v.version, v.annee, v.chassis, v.statut
     FROM vehicules v WHERE v.type = 'perso' AND v.client_id IS NULL AND v.annulee = 0 AND v.statut <> 'remise'
-      AND NOT EXISTS (SELECT 1 FROM annonces a WHERE a.vehicule_id = v.id AND a.etat IN ('brouillon','en_ligne','reservee') AND a.id IS NOT ?)
+      AND NOT EXISTS (SELECT 1 FROM annonces a WHERE a.vehicule_id = v.id AND a.etat IN ('brouillon','en_ligne','reservee','vendue') AND a.id IS NOT ?)
     ORDER BY v.marque, v.modele, v.id`).all(annonceId);
-  const voitureLiee = (valeur, annonceId) => {
+  // garder : la voiture déjà liée reste acceptée, même si elle n'est plus libre (voiture du client après réservation)
+  const voitureLiee = (valeur, annonceId, garder) => {
     const id = entierFacultatif(valeur, 'Voiture liée');
-    if (id !== null && !voituresLibres(annonceId).some(v => v.id === id))
+    if (id !== null && id !== garder && !voituresLibres(annonceId).some(v => v.id === id))
       throw new Refus(400, 'Cette voiture ne peut pas être liée à l’annonce : seule une voiture à moi, sans client, ni remise ni déjà en vente, peut l’être.');
     return id;
   };
@@ -111,6 +112,9 @@ export function routesAnnonces(app, { db, horloge, dossierFichiers }) {
     const photos = photosDe(a.id);
     const voiture = a.vehicule_id && db.prepare('SELECT * FROM vehicules WHERE id = ?').get(a.vehicule_id);
     const demandes = db.prepare('SELECT * FROM demandes WHERE annonce_id = ? ORDER BY id DESC').all(a.id);
+    const voitures = figee(a) ? null : voituresLibres(a.id);
+    // la voiture liée reste dans la liste, sinon enregistrer sans y toucher la détacherait
+    if (voitures && voiture && !voitures.some(v => v.id === voiture.id)) voitures.unshift(voiture);
     const bouton = vers => vers === 'en_ligne' ? (a.etat === 'brouillon' ? 'Mettre en ligne' : 'Remettre en ligne')
       : vers === 'retiree' ? 'Retirer de la vente' : 'Marquer vendue';
     res.page(libelleVoiture(a), html`
@@ -141,7 +145,7 @@ export function routesAnnonces(app, { db, horloge, dossierFichiers }) {
       ${demandes.length ? tableDemandes(demandes, false) : html`<p class="discret">Aucune demande pour cette voiture.</p>`}
 
       <h2>Modifier l’annonce</h2>
-      <form method="post" action="/annonces/${a.id}" class="carte">${champs(a, figee(a) ? null : voituresLibres(a.id))}
+      <form method="post" action="/annonces/${a.id}" class="carte">${champs(a, voitures)}
         ${figee(a) ? html`<p class="discret">La voiture liée garde le prix copié à la réservation : changer le prix ici ne le change pas.</p>` : ''}
         <p class="actions"><button class="bouton">Enregistrer</button> <a href="/annonces">Retour aux annonces</a></p></form>`,
     { actif: '/annonces' });
@@ -152,7 +156,7 @@ export function routesAnnonces(app, { db, horloge, dossierFichiers }) {
     db.prepare(`UPDATE annonces SET marque = :marque, modele = :modele, version = :version, annee = :annee, kilometrage = :kilometrage,
       couleur = :couleur, energie_boite = :energie_boite, description = :description, prix = :prix, a_la_commande = :a_la_commande,
       vehicule_id = :vehicule_id WHERE id = :id`).run({ ...lire(req.body), id: ancienne.id,
-      vehicule_id: figee(ancienne) ? ancienne.vehicule_id : voitureLiee(req.body.vehicule_id, ancienne.id) });
+      vehicule_id: figee(ancienne) ? ancienne.vehicule_id : voitureLiee(req.body.vehicule_id, ancienne.id, ancienne.vehicule_id) });
     res.redirect(302, `/annonces/${ancienne.id}`);
   });
 
@@ -161,6 +165,12 @@ export function routesAnnonces(app, { db, horloge, dossierFichiers }) {
     const vers = String(req.body.etat ?? '');
     if (!PASSAGES[a.etat].includes(vers)) throw new Refus(400, `Passage impossible : l’annonce est « ${ETATS[a.etat]} ».`);
     if (a.etat === 'brouillon' && !photosDe(a.id).length) throw new Refus(400, 'Ajoutez au moins une photo avant de mettre l’annonce en ligne.');
+    // réservée, la voiture liée est celle du client : elle n'est plus libre, et c'est normal
+    if (vers === 'en_ligne' && a.etat !== 'reservee' && a.vehicule_id && !voituresLibres(a.id).some(v => v.id === a.vehicule_id))
+      throw new Refus(400, 'La voiture liée est déjà sur une autre annonce ou n’est plus libre : changez la voiture liée d’abord.');
+    if (vers === 'vendue' && a.vehicule_id
+      && db.prepare("SELECT 1 FROM vehicules WHERE id = ? AND type = 'perso' AND client_id IS NULL").get(a.vehicule_id))
+      throw new Refus(400, 'Cette annonce est liée à une voiture à moi qui n’a pas encore de client : validez une demande pour la vendre, ou enlevez d’abord la voiture liée de l’annonce.');
     db.prepare('UPDATE annonces SET etat = ? WHERE id = ?').run(vers, a.id);
     res.redirect(302, `/annonces/${a.id}`);
   });
