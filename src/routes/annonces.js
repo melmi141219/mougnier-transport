@@ -236,7 +236,7 @@ export function routesAnnonces(app, { db, horloge, dossierFichiers }) {
           Complétez ensuite la fiche du client et émettez le contrat.</p>
         ${clients.length ? html`<p class="note">${clients.length > 1 ? `${clients.length} clients ont` : 'Un client a'} déjà ce numéro WhatsApp.</p>` : ''}
         ${choix('Client', 'client_id', [...clients.map(c => [c.id, `Rattacher à ce client : ${c.nom} (${c.telephone})`]),
-          ['', `Nouveau client : ${d.nom}`]])}
+          ['', `Nouveau client : ${d.nom}`]], clients[0]?.id ?? '')}
         <p class="actions"><button class="bouton">Valider</button></p></form>`
         : html`<p class="note">L’annonce est « ${ETATS[a.etat]} » : cette demande ne peut pas être validée. Refusez-la, ou gardez-la
           si la voiture revient en ligne.</p>`}

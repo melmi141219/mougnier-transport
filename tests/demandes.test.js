@@ -99,6 +99,9 @@ test('valider : client existant au même numéro, jamais deux numéros vides ou 
   const id = creerDemande(s, annonce);
   const page = await (await s.get(`/demandes/${id}`, s.collab)).text();
   assert.match(page, option(meme));
+  // le client au même numéro est présélectionné : « Valider » sans toucher au choix ne crée pas de doublon
+  assert.match(page, new RegExp(`<option value="${meme}" selected>`));
+  assert.doesNotMatch(page, /<option value="" selected>/);
   for (const exclu of [sansNumero, illisible, autre]) assert.doesNotMatch(page, option(exclu), String(exclu));
   // une demande au numéro illisible ne ressemble à aucun client, même sans numéro
   const bizarre = creerDemande(s, annonce, { nom: 'Visiteur Bizarre', telephone: 'pas de numéro' });
