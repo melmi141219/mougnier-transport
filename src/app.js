@@ -5,6 +5,7 @@ import { html, page, pagePartenaire } from './html.js';
 import { exigerConnexion, cloisonnerPartenaires, estPartenaire, verifierOrigine, verifierHote, estSecurise } from './auth.js';
 import { Refus } from './saisie.js';
 import { routesAuth } from './routes/auth.js';
+import { routesVitrine } from './routes/vitrine.js';
 import { routesAccueil } from './routes/accueil.js';
 import { routesAujourdhui } from './routes/aujourdhui.js';
 import { routesClients } from './routes/clients.js';
@@ -53,6 +54,7 @@ export function creerApp(db, { https = false, horloge = aujourdHui, dossierSauve
   app.use(verifierOrigine);
 
   routesAuth(app, contexte);
+  routesVitrine(app, contexte); // /a-vendre : la seule partie publique, avant exigerConnexion
 
   app.use(exigerConnexion(db, https));
   app.use((req, res, next) => {

@@ -1,6 +1,6 @@
 // Montants en francs CFA entiers, dates en 'AAAA-MM-JJ'.
 
-const milliers = n => (n < 0 ? '-' : '') + Math.abs(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+export const milliers = n => (n < 0 ? '-' : '') + Math.abs(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 
 export function fcfa(n) {
   return `${milliers(n)} F`;
