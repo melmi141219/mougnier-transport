@@ -149,3 +149,9 @@ export function msgCatalogue({ libelle, achat, transport, rendu }) {
   return `${libelle} — prix en Corée : ${fcfa(achat)}. Transport : ${fcfa(transport)}.`
     + ` Rendu à Libreville, dédouané, tous frais compris : ${fcfa(rendu)}. MOUGNIER TRANSPORT, +241 77 22 99 98.`;
 }
+
+// Une voiture à vendre, avec le lien de sa page publique.
+export function msgAnnonceGroupe({ libelle, prix, id }) {
+  return `${libelle} — ${fcfa(prix)} rendu à Libreville, dédouané, tous frais compris.`
+    + ` Photos et commande : https://transport.mougniertech.com/a-vendre/${id}. MOUGNIER TRANSPORT, +241 77 22 99 98.`;
+}

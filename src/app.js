@@ -13,6 +13,7 @@ import { routesArgent } from './routes/argent.js';
 import { routesDocuments } from './routes/documents.js';
 import { routesConteneurs } from './routes/conteneurs.js';
 import { routesCatalogue } from './routes/catalogue.js';
+import { routesAnnonces } from './routes/annonces.js';
 import { routesAdmin } from './routes/admin.js';
 import { routesMarges } from './routes/marges.js';
 import { routesMatelas } from './routes/matelas.js';
@@ -72,6 +73,7 @@ export function creerApp(db, { https = false, horloge = aujourdHui, dossierSauve
   routesArgent(app, contexte);
   routesConteneurs(app, contexte);
   routesCatalogue(app, contexte);
+  routesAnnonces(app, contexte);
   routesAdmin(app, contexte);
   routesMarges(app, contexte);
   routesMatelas(app, contexte);

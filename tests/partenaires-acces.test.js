@@ -17,17 +17,18 @@ const versionSchema = db => db.prepare('PRAGMA schema_version').get().schema_ver
 
 // Ce qu'une page servie à un partenaire ne contient jamais : un lien du menu interne, un texte en français
 // (sensible à la casse : les noms de champs comme name="nouveau" ne sont pas du texte affiché).
-const LIEN_INTERNE = /href="\/(|clients|vehicules|conteneurs|catalogue|matelas|marges|reglages|utilisateurs|partenaires)"/;
+const LIEN_INTERNE = /href="\/(|clients|vehicules|conteneurs|catalogue|annonces|demandes|matelas|marges|reglages|utilisateurs|partenaires)"/;
 const FRANCAIS = /[àâçéèêîïôùûÀÉ’]|[Mm]ot de passe|Nouveau|Changer|Retour|Action impossible/;
 
 const INTERNES_GET = ['/clients', '/clients/1', '/clients/nouveau', '/vehicules', '/vehicules/1', '/conteneurs', '/conteneurs/1',
-  '/catalogue', '/matelas', '/marges', '/reglages', '/utilisateurs', '/documents/1', '/partenaires'];
+  '/catalogue', '/annonces', '/annonces/1', '/demandes/1', '/matelas', '/marges', '/reglages', '/utilisateurs', '/documents/1', '/partenaires'];
 const INTERNES_POST = ['/clients', '/vehicules', '/relances', '/clients/1/mouvements', '/clients/1/penalites', '/marges/taux',
-  '/matelas/ventes', '/conteneurs', '/commandes/1/contrat', '/vehicules/1/ristourne', '/reglages', '/utilisateurs'];
+  '/matelas/ventes', '/conteneurs', '/commandes/1/contrat', '/vehicules/1/ristourne', '/reglages', '/utilisateurs',
+  '/annonces', '/annonces/1/etat', '/demandes/1/valider'];
 
 test('chaque adresse interne répond 403 aux deux partenaires, et rien n’est écrit', async () => {
   const s = await demarrer({ donnees: true });
-  const compter = () => ['clients', 'vehicules', 'mouvements', 'relances', 'documents', 'conteneurs', 'utilisateurs']
+  const compter = () => ['clients', 'vehicules', 'mouvements', 'relances', 'documents', 'conteneurs', 'utilisateurs', 'annonces', 'demandes']
     .map(t => s.db.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n).join(',');
   const avant = compter();
   for (const cookie of [s.ayaan, s.george]) {

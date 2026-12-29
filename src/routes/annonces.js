@@ -1,0 +1,185 @@
+// « À vendre » : les annonces de la page publique /a-vendre (photos, fiche, prix tout compris) et les demandes
+// des visiteurs. Ouvert à tous les comptes internes ; les partenaires sont arrêtés par cloisonnerPartenaires.
+import { html, champ, choix } from '../html.js';
+import { retirerMetadonneesJpeg, supprimerFichier, typeFichier } from '../fichiers.js';
+import { lireDepot, deposer } from './fichiers.js';
+import { fcfa, dateFr } from '../format.js';
+import { msgAnnonceGroupe } from '../messages.js';
+import { libelleVoiture, libelleStatut } from '../libelles.js';
+import { Refus, texte, entier, entierFacultatif, montantObligatoire, montantFacultatif } from '../saisie.js';
+
+export const PHOTOS_ANNONCE_MAX = 12;
+const ETATS = { brouillon: 'Brouillon', en_ligne: 'En ligne', reservee: 'Réservée', vendue: 'Vendue', retiree: 'Retirée' };
+// « Réservée » ne s'atteint qu'en validant une demande.
+const PASSAGES = { brouillon: ['en_ligne'], en_ligne: ['retiree', 'vendue'], reservee: ['en_ligne', 'vendue'], retiree: ['en_ligne'], vendue: [] };
+const ETATS_DEMANDE = { nouvelle: 'À traiter', validee: 'Validée', refusee: 'Refusée' };
+// Réservée ou vendue : la voiture liée est celle du client, avec le prix déjà copié dans son forfait.
+const figee = a => a.etat === 'reservee' || a.etat === 'vendue';
+
+function lire(corps) {
+  const a = {
+    marque: texte(corps.marque, 60), modele: texte(corps.modele, 60), version: texte(corps.version, 60),
+    annee: entierFacultatif(corps.annee, 'Année'), kilometrage: entierFacultatif(corps.kilometrage, 'Kilométrage'),
+    couleur: texte(corps.couleur, 40), energie_boite: texte(corps.energie_boite, 60), description: texte(corps.description, 1000),
+  };
+  if (!a.marque || !a.modele) throw new Refus(400, 'La marque et le modèle sont obligatoires.');
+  a.prix = montantObligatoire(corps.prix, 'Prix de vente');
+  a.a_la_commande = montantFacultatif(corps.a_la_commande, 'À verser à la commande');
+  if (a.a_la_commande > a.prix) throw new Refus(400, 'Le montant à verser à la commande ne peut pas dépasser le prix de vente.');
+  return a;
+}
+
+const champs = (a, voitures) => html`<p class="note">Tout ce qui est écrit ici s’affiche sur la page publique, sauf la voiture liée.</p>
+  <div class="grille">
+    ${champ('Marque', 'marque', a.marque, { requis: true })}
+    ${champ('Modèle', 'modele', a.modele, { requis: true })}
+    ${champ('Version', 'version', a.version, { aide: 'simple, full option…' })}
+    ${champ('Année', 'annee', a.annee)}
+    ${champ('Kilométrage (km)', 'kilometrage', a.kilometrage)}
+    ${champ('Couleur', 'couleur', a.couleur)}
+    ${champ('Énergie et boîte', 'energie_boite', a.energie_boite, { aide: 'essence, automatique…' })}
+    ${champ('Prix de vente (F)', 'prix', a.prix, { requis: true, aide: 'rendu à Libreville, dédouané, tous frais compris' })}
+    ${champ('À verser à la commande (F)', 'a_la_commande', a.a_la_commande, { aide: 'facultatif, pas plus que le prix' })}
+    ${voitures ? choix('Voiture liée (facultatif)', 'vehicule_id', [['', '— Aucune —'],
+      ...voitures.map(v => [v.id, [libelleVoiture(v), v.chassis, libelleStatut(v.statut)].filter(Boolean).join(' — ')])], a.vehicule_id) : ''}
+    ${champ('Description', 'description', a.description, { aide: '1 000 caractères au plus' })}
+  </div>`;
+
+const tableDemandes = (demandes, voiture) => html`<div class="defile"><table>
+  <thead><tr><th>Nom</th><th>Téléphone</th>${voiture ? html`<th>Voiture</th>` : ''}<th>Reçue le</th><th>État</th><th></th></tr></thead>
+  <tbody>${demandes.map(d => html`<tr><td>${d.nom}</td><td>${d.telephone}</td>
+    ${voiture ? html`<td><a href="/annonces/${d.annonce_id}">${libelleVoiture(d)}</a></td>` : ''}
+    <td>${dateFr(d.recue_le)}</td><td>${ETATS_DEMANDE[d.etat]}</td><td><a href="/demandes/${d.id}">Voir la demande</a></td></tr>`)}</tbody>
+</table></div>`;
+
+export function routesAnnonces(app, { db, horloge, dossierFichiers }) {
+  const trouver = req => {
+    const id = entier(req.params.id);
+    const a = id && db.prepare('SELECT * FROM annonces WHERE id = ?').get(id);
+    if (!a) throw new Refus(404, 'Cette annonce n’existe pas.');
+    return a;
+  };
+  const photosDe = id => db.prepare('SELECT id, nom_origine FROM fichiers WHERE annonce_id = ? AND supprime_le IS NULL ORDER BY id').all(id);
+  // Voitures qu'une annonce peut vendre : à moi, sans client, ni annulées ni remises, et pas déjà sur une autre annonce ouverte.
+  const voituresLibres = (annonceId = null) => db.prepare(`SELECT v.id, v.marque, v.modele, v.version, v.annee, v.chassis, v.statut
+    FROM vehicules v WHERE v.type = 'perso' AND v.client_id IS NULL AND v.annulee = 0 AND v.statut <> 'remise'
+      AND NOT EXISTS (SELECT 1 FROM annonces a WHERE a.vehicule_id = v.id AND a.etat IN ('brouillon','en_ligne','reservee') AND a.id IS NOT ?)
+    ORDER BY v.marque, v.modele, v.id`).all(annonceId);
+  const voitureLiee = (valeur, annonceId) => {
+    const id = entierFacultatif(valeur, 'Voiture liée');
+    if (id !== null && !voituresLibres(annonceId).some(v => v.id === id))
+      throw new Refus(400, 'Cette voiture ne peut pas être liée à l’annonce : seule une voiture à moi, sans client, ni remise ni déjà en vente, peut l’être.');
+    return id;
+  };
+
+  app.get('/annonces', (req, res) => {
+    const demandes = db.prepare(`SELECT d.*, a.marque, a.modele, a.version, a.annee FROM demandes d JOIN annonces a ON a.id = d.annonce_id
+      WHERE d.etat = 'nouvelle' ORDER BY d.id`).all();
+    const annonces = db.prepare(`SELECT a.*,
+        (SELECT COUNT(*) FROM fichiers f WHERE f.annonce_id = a.id AND f.supprime_le IS NULL) AS photos,
+        (SELECT COUNT(*) FROM demandes d WHERE d.annonce_id = a.id AND d.etat = 'nouvelle') AS nouvelles
+      FROM annonces a ORDER BY a.id DESC`).all();
+    res.page('À vendre', html`
+      <p class="discret">Les annonces en ligne ou réservées s’affichent sur la <a href="/a-vendre">page publique</a>, ouverte à tous :
+        photos, fiche et prix de vente. Un visiteur y envoie une demande, que vous validez ou refusez ici.</p>
+      <h2>Demandes à traiter</h2>
+      ${demandes.length ? tableDemandes(demandes, true) : html`<p class="discret">Aucune demande à traiter.</p>`}
+      <h2>Annonces</h2>
+      ${annonces.length ? html`<div class="defile"><table>
+        <thead><tr><th>Voiture</th><th>État</th><th class="montant">Prix</th><th>Photos</th><th>Demandes à traiter</th></tr></thead>
+        <tbody>${annonces.map(a => html`<tr><td><a href="/annonces/${a.id}">${libelleVoiture(a)}</a></td>
+          <td>${ETATS[a.etat]}</td><td class="montant">${fcfa(a.prix)}</td><td>${a.photos}</td><td>${a.nouvelles || ''}</td></tr>`)}</tbody>
+      </table></div>` : html`<p class="discret">Aucune annonce pour le moment.</p>`}
+      <h2>Nouvelle annonce</h2>
+      <form method="post" action="/annonces" class="carte">${champs({}, voituresLibres())}
+        <p class="discret">Vous ajoutez les photos sur la page suivante (${PHOTOS_ANNONCE_MAX} au plus).</p>
+        <p class="actions"><button class="bouton">Créer l’annonce</button></p></form>`, { actif: '/annonces' });
+  });
+
+  app.post('/annonces', (req, res) => {
+    const id = db.prepare(`INSERT INTO annonces (marque, modele, version, annee, kilometrage, couleur, energie_boite, description,
+        prix, a_la_commande, vehicule_id, cree_le, par)
+      VALUES (:marque, :modele, :version, :annee, :kilometrage, :couleur, :energie_boite, :description,
+        :prix, :a_la_commande, :vehicule_id, :cree_le, :par)`)
+      .run({ ...lire(req.body), vehicule_id: voitureLiee(req.body.vehicule_id), cree_le: horloge(), par: req.utilisateur.identifiant })
+      .lastInsertRowid;
+    res.redirect(302, `/annonces/${id}`);
+  });
+
+  app.get('/annonces/:id', (req, res) => {
+    const a = trouver(req);
+    const photos = photosDe(a.id);
+    const voiture = a.vehicule_id && db.prepare('SELECT * FROM vehicules WHERE id = ?').get(a.vehicule_id);
+    const demandes = db.prepare('SELECT * FROM demandes WHERE annonce_id = ? ORDER BY id DESC').all(a.id);
+    const bouton = vers => vers === 'en_ligne' ? (a.etat === 'brouillon' ? 'Mettre en ligne' : 'Remettre en ligne')
+      : vers === 'retiree' ? 'Retirer de la vente' : 'Marquer vendue';
+    res.page(libelleVoiture(a), html`
+      <section class="carte"><dl class="fiche">
+        <dt>État</dt><dd><span class="etat">${ETATS[a.etat]}</span></dd>
+        <dt>Prix de vente</dt><dd>${fcfa(a.prix)}</dd>
+        <dt>À verser à la commande</dt><dd>${a.a_la_commande ? fcfa(a.a_la_commande) : '—'}</dd>
+        <dt>Voiture liée</dt><dd>${voiture ? html`<a href="/vehicules/${voiture.id}">${libelleVoiture(voiture)}</a>` : '—'}</dd>
+        <dt>Créée le</dt><dd>${dateFr(a.cree_le)} par ${a.par}</dd>
+      </dl>
+      <div class="actions">${PASSAGES[a.etat].map(vers => html`<form method="post" action="/annonces/${a.id}/etat">
+          <input type="hidden" name="etat" value="${vers}"><button class="bouton${vers === 'en_ligne' ? '' : ' secondaire'}">${bouton(vers)}</button></form>`)}
+        <button type="button" class="bouton secondaire" data-copier="${msgAnnonceGroupe({ libelle: libelleVoiture(a), prix: a.prix, id: a.id })}">Copier le message pour le groupe</button>
+        <a href="/a-vendre/${a.id}">Voir la page publique de l’annonce</a></div>
+      </section>
+
+      <h2>Photos (${photos.length} / ${PHOTOS_ANNONCE_MAX})</h2>
+      ${photos.length ? html`<p class="discret">La première photo sert de vignette sur la page publique.</p>
+        <div class="photos">${photos.map(p => html`<figure>
+        <a href="/fichiers/${p.id}"><img class="vignette" src="/fichiers/${p.id}" alt="${p.nom_origine}"></a>
+        <form method="post" action="/annonces/${a.id}/photos/${p.id}/supprimer"><button class="lien">Retirer</button></form></figure>`)}</div>`
+        : html`<p class="discret">Pas encore de photo. Il en faut au moins une pour mettre l’annonce en ligne.</p>`}
+      ${photos.length < PHOTOS_ANNONCE_MAX ? html`<label class="champ"><span>Ajouter des photos</span>
+        <input type="file" accept="image/jpeg,image/png,image/webp" multiple data-depot="/annonces/${a.id}/photos"></label>
+        <script src="/depot.js" defer></script>` : ''}
+
+      <h2>Demandes</h2>
+      ${demandes.length ? tableDemandes(demandes, false) : html`<p class="discret">Aucune demande pour cette voiture.</p>`}
+
+      <h2>Modifier l’annonce</h2>
+      <form method="post" action="/annonces/${a.id}" class="carte">${champs(a, figee(a) ? null : voituresLibres(a.id))}
+        ${figee(a) ? html`<p class="discret">La voiture liée garde le prix copié à la réservation : changer le prix ici ne le change pas.</p>` : ''}
+        <p class="actions"><button class="bouton">Enregistrer</button> <a href="/annonces">Retour aux annonces</a></p></form>`,
+    { actif: '/annonces' });
+  });
+
+  app.post('/annonces/:id', (req, res) => {
+    const ancienne = trouver(req);
+    db.prepare(`UPDATE annonces SET marque = :marque, modele = :modele, version = :version, annee = :annee, kilometrage = :kilometrage,
+      couleur = :couleur, energie_boite = :energie_boite, description = :description, prix = :prix, a_la_commande = :a_la_commande,
+      vehicule_id = :vehicule_id WHERE id = :id`).run({ ...lire(req.body), id: ancienne.id,
+      vehicule_id: figee(ancienne) ? ancienne.vehicule_id : voitureLiee(req.body.vehicule_id, ancienne.id) });
+    res.redirect(302, `/annonces/${ancienne.id}`);
+  });
+
+  app.post('/annonces/:id/etat', (req, res) => {
+    const a = trouver(req);
+    const vers = String(req.body.etat ?? '');
+    if (!PASSAGES[a.etat].includes(vers)) throw new Refus(400, `Passage impossible : l’annonce est « ${ETATS[a.etat]} ».`);
+    if (a.etat === 'brouillon' && !photosDe(a.id).length) throw new Refus(400, 'Ajoutez au moins une photo avant de mettre l’annonce en ligne.');
+    db.prepare('UPDATE annonces SET etat = ? WHERE id = ?').run(vers, a.id);
+    res.redirect(302, `/annonces/${a.id}`);
+  });
+
+  app.post('/annonces/:id/photos', lireDepot, (req, res) => {
+    const a = trouver(req);
+    if (photosDe(a.id).length >= PHOTOS_ANNONCE_MAX) throw new Refus(400, `${PHOTOS_ANNONCE_MAX} photos au plus pour une annonce.`);
+    // depot.js réenregistre chaque photo en JPEG : un autre format ne vient que d'un envoi fait sans lui
+    if (Buffer.isBuffer(req.body) && req.body.length && typeFichier(req.body)?.mime !== 'image/jpeg')
+      throw new Refus(400, 'Seules les photos JPEG sont acceptées ici.');
+    deposer(req, { db, horloge, dossierFichiers }, { annonceId: a.id, imagesSeulement: true, nettoyer: retirerMetadonneesJpeg });
+    res.redirect(302, `/annonces/${a.id}`);
+  });
+
+  app.post('/annonces/:id/photos/:fichier/supprimer', (req, res) => {
+    const a = trouver(req);
+    const photo = photosDe(a.id).find(p => p.id === entier(req.params.fichier));
+    if (!photo) throw new Refus(404, 'Cette photo n’existe pas.');
+    supprimerFichier(db, dossierFichiers, photo.id, horloge());
+    res.redirect(302, `/annonces/${a.id}`);
+  });
+}
