@@ -98,16 +98,23 @@ test('aucune fuite : ni la voiture liée, ni un client, ni une demande, ni l’a
   const s = await demarrer();
   const voiture = Number(s.db.prepare(`INSERT INTO vehicules (type, marque, modele, chassis, achat, achat_reel_won, notes)
     VALUES ('perso', 'MARQUE-SECRETE', 'MODELE-SECRET', 'ESSAIFUITE0000001', 1234567, 7654321, 'NOTE-SECRETE')`).run().lastInsertRowid);
-  s.db.prepare("INSERT INTO clients (nom, telephone, cree_le) VALUES ('CLIENT-SECRET', '066999999', '2026-11-01')").run();
+  const client = Number(s.db.prepare("INSERT INTO clients (nom, telephone, cree_le) VALUES ('CLIENT-SECRET', '066999999', '2026-11-01')")
+    .run().lastInsertRowid);
   const id = creerAnnonce(s, { vehicule_id: voiture });
   ajouterPhoto(s, id);
   s.db.prepare(`INSERT INTO demandes (annonce_id, nom, telephone, message, recue_le)
     VALUES (?, 'DEMANDEUR-SECRET', '066888888', 'MESSAGE-SECRET', '2026-11-10')`).run(id);
+  // une annonce réservée : sa voiture liée est passée en vente, avec le client et sa commande
+  const commande = Number(s.db.prepare("INSERT INTO commandes (client_id, cree_le) VALUES (?, '2026-11-05')").run(client).lastInsertRowid);
+  const vendue = Number(s.db.prepare(`INSERT INTO vehicules (type, client_id, commande_id, marque, modele, chassis, achat, achat_reel_won, notes)
+    VALUES ('vente', ?, ?, 'MARQUE-SECRETE', 'MODELE-SECRET', 'ESSAIFUITE0000002', 1234567, 7654321, 'NOTE-SECRETE')`)
+    .run(client, commande).lastInsertRowid);
+  const reservee = creerAnnonce(s, { etat: 'reservee', vehicule_id: vendue });
   const secrets = ['MARQUE-SECRETE', 'MODELE-SECRET', 'ESSAIFUITE', '1 234 567', '1234567', '7 654 321', '7654321', 'NOTE-SECRETE',
-    'CLIENT-SECRET', 'DEMANDEUR-SECRET', '066888888', 'MESSAGE-SECRET', '₩', 'collab'];
+    'CLIENT-SECRET', '066999999', 'DEMANDEUR-SECRET', '066888888', 'MESSAGE-SECRET', '₩', 'collab'];
   const pages = [await lire(s, '/a-vendre'), await lire(s, `/a-vendre/${id}`), await lire(s, '/a-vendre/merci'),
-    await demander(s, id, { nom: '' })];
-  assert.deepEqual(pages.map(p => p.statut), [200, 200, 200, 400]);
+    await demander(s, id, { nom: '' }), await lire(s, `/a-vendre/${reservee}`), await demander(s, reservee)];
+  assert.deepEqual(pages.map(p => p.statut), [200, 200, 200, 400, 200, 409]);
   for (const [i, p] of pages.entries())
     for (const secret of secrets) assert.ok(!p.texte.includes(secret), `page ${i} : ${secret}`);
   await s.fermer();
@@ -247,6 +254,26 @@ test('trop de demandes : par visiteur venu d’Internet, et pour la journée', a
     assert.ok(texte.includes('Le site reçoit beaucoup de demandes aujourd’hui. Écrivez-nous sur WhatsApp au +241 77 22 99 98.'));
   }
   assert.equal(s.db.prepare('SELECT COUNT(*) n FROM demandes WHERE recue_le = ?').get(s.aujourdhui).n, DEMANDES_PAR_JOUR);
+  await s.fermer();
+});
+
+test('au-delà d’une limite, un numéro déjà en attente reçoit aussi 429 : la réponse ne dit pas qui attend', async () => {
+  const s = await demarrer();
+  const id = creerAnnonce(s);
+  const attente = '066 55 44 33';
+  assert.equal((await demander(s, id, { telephone: attente }, parInternet('198.51.100.30'))).statut, 303);
+  for (let i = 1; i <= DEMANDES_PAR_HEURE; i++)
+    assert.equal((await demander(s, id, { telephone: `0661100${String(i).padStart(2, '0')}` })).statut, 303, String(i));
+  for (const telephone of ['+241 66 55 44 33', '066 11 22 33'])
+    assert.equal((await demander(s, id, { telephone })).statut, 429, telephone);
+  // la journée pleine : même réponse pour tous, d'où qu'ils viennent
+  const inserer = s.db.prepare("INSERT INTO demandes (annonce_id, nom, telephone, recue_le) VALUES (?, 'Client Essai', ?, ?)");
+  for (let i = demandes(s).length; i < DEMANDES_PAR_JOUR; i++) inserer.run(id, `07700${String(i).padStart(4, '0')}`, s.aujourdhui);
+  for (const telephone of [attente, '066 11 22 34']) {
+    assert.equal((await demander(s, id, { telephone }, parInternet('203.0.113.9'))).statut, 429, telephone);
+    assert.equal((await s.post(`/a-vendre/${id}/demande`, { ...DEMANDE, telephone })).status, 429, telephone);
+  }
+  assert.equal(demandes(s).length, DEMANDES_PAR_JOUR);
   await s.fermer();
 });
 

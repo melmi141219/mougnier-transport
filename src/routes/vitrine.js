@@ -112,9 +112,6 @@ export function routesVitrine(app, { db, horloge, dossierFichiers }) {
     const numero = numeroWhatsApp(saisie.telephone);
     if (!saisie.nom) return refus(400, 'Indiquez votre nom.');
     if (!numero) return refus(400, 'Ce numéro n’est pas lisible. Exemple : 077 00 00 00.');
-    // double appui, formulaire renvoyé, numéro tapé autrement : une seule demande à traiter par numéro et par voiture
-    if (db.prepare("SELECT telephone FROM demandes WHERE annonce_id = ? AND etat = 'nouvelle'").all(a.id)
-      .some(d => numeroWhatsApp(d.telephone) === numero)) return merci();
     // Par le tunnel Cloudflare, CF-Connecting-IP porte l'adresse du visiteur. Sans lui : le PC ou Tailscale, réseaux de confiance.
     const ip = req.get('cf-connecting-ip');
     const visiteur = ip ? cleVisiteur(ip) : null;
@@ -125,6 +122,10 @@ export function routesVitrine(app, { db, horloge, dossierFichiers }) {
     const jour = horloge();
     if (db.prepare('SELECT COUNT(*) AS n FROM demandes WHERE recue_le = ?').get(jour).n >= DEMANDES_PAR_JOUR)
       return refus(429, 'Le site reçoit beaucoup de demandes aujourd’hui. Écrivez-nous sur WhatsApp au +241 77 22 99 98.');
+    // Double appui, formulaire renvoyé, numéro tapé autrement : une seule demande à traiter par numéro et par voiture.
+    // Après les limites : sinon, une fois bloqué, le 303 ou le 429 dirait quel numéro attend déjà cette voiture.
+    if (db.prepare("SELECT telephone FROM demandes WHERE annonce_id = ? AND etat = 'nouvelle'").all(a.id)
+      .some(d => numeroWhatsApp(d.telephone) === numero)) return merci();
     db.prepare('INSERT INTO demandes (annonce_id, nom, telephone, message, recue_le) VALUES (?, ?, ?, ?, ?)')
       .run(a.id, saisie.nom, saisie.telephone, saisie.message, jour);
     if (visiteur) {
