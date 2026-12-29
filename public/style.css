@@ -104,7 +104,9 @@ p.prix { font-size: 1.25rem; margin: 0 0 .2rem; }
 .annonces img { display: block; width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 4px; margin-bottom: .6rem; }
 .annonces h2 { margin: 0 0 .3rem; }
 .annonces p { margin: 0 0 .3rem; }
-.photos .fluide { flex: 0 1 21rem; width: 21rem; max-width: 100%; height: auto; aspect-ratio: 4/3; object-fit: cover; border-radius: 4px; border: 1px solid var(--trait); }
+/* Galerie de la fiche : chaque photo entière (une photo en hauteur n'est pas rognée), un appui l'ouvre en grand */
+.photos .fluide { flex: 0 1 21rem; max-width: 100%; align-self: flex-start; }
+.photos .fluide img { display: block; width: 100%; height: auto; border-radius: 4px; border: 1px solid var(--trait); }
 .formulaire { display: grid; gap: .75rem; max-width: 32rem; }
 .formulaire .actions, .formulaire p { margin: 0; }
 /* Champ piège : hors de l'écran mais pas display:none, que certains robots savent sauter */

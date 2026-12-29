@@ -40,6 +40,7 @@ test('créer une annonce : brouillon, puis fiche', async () => {
   const texte = await fiche.text();
   assert.match(texte, /<h1>Kia Picanto full option 2019<\/h1>/);
   assert.match(texte, /Brouillon/);
+  assert.match(texte, /<textarea name="description" rows="4" maxlength="1000">Très propre\.<\/textarea>/); // texte public : relu en entier
   const liste = await (await s.get('/annonces', s.admin)).text();
   assert.match(liste, /<h2>Demandes à traiter<\/h2>/);
   assert.match(liste, new RegExp(`<a href="/annonces/${id}">Kia Picanto full option 2019</a>`));
@@ -243,14 +244,44 @@ test('remettre en ligne : refusé si une autre annonce a pris la voiture, qui re
   await s.fermer();
 });
 
-test('réservée puis remise en ligne : la voiture du client reste liée quand on modifie l’annonce', async () => {
+test('réservée : pas de remise en ligne tant que la vente au client vit ; annulée, la voiture reste liée', async () => {
   const s = await demarrer({ donnees: true });
   const vente = s.db.prepare("SELECT id FROM vehicules WHERE type = 'vente' AND client_id IS NOT NULL LIMIT 1").get().id;
   const id = await creer(s);
   s.db.prepare("UPDATE annonces SET etat = 'reservee', vehicule_id = ? WHERE id = ?").run(vente, id);
+  const refus = await changer(s, id, 'en_ligne');
+  assert.equal(refus.status, 400);
+  assert.match(await refus.text(), /Annuler cette voiture/);
+  assert.equal(annonce(s, id).etat, 'reservee');
+  s.db.prepare('UPDATE vehicules SET annulee = 1 WHERE id = ?').run(vente);
   assert.equal((await changer(s, id, 'en_ligne')).status, 302);
   assert.match(await (await s.get(`/annonces/${id}`, s.collab)).text(), new RegExp(`<option value="${vente}" selected>`));
   assert.equal((await s.post(`/annonces/${id}`, { ...ANNONCE, prix: '4 900 000', vehicule_id: String(vente) }, s.collab)).status, 302);
   assert.deepEqual([annonce(s, id).prix, annonce(s, id).vehicule_id], [4900000, vente]);
+  await s.fermer();
+});
+
+test('les gestes qu’on ne défait pas demandent confirmation', async () => {
+  const s = await demarrer();
+  const id = await creer(s);
+  await photo(s, id);
+  assert.equal((await changer(s, id, 'en_ligne')).status, 302);
+  const fiche = async () => (await s.get(`/annonces/${id}`, s.collab)).text();
+  const formulaire = (page, morceau) => page.split('<form ').find(f => f.includes(morceau)) ?? '';
+  const enLigne = await fiche();
+  assert.match(formulaire(enLigne, 'value="vendue"'),
+    /data-confirmer="Marquer cette voiture vendue \? Elle disparaît de la page publique et ne pourra plus être remise en ligne\."/);
+  assert.doesNotMatch(formulaire(enLigne, 'value="retiree"'), /data-confirmer/); // se défait : retour en ligne
+  assert.match(formulaire(enLigne, '/supprimer"'), /data-confirmer="Retirer cette photo \?"/);
+  // réservée : « Remettre en ligne » n'est plus le bouton principal, et il demande confirmation
+  s.db.prepare("UPDATE annonces SET etat = 'reservee' WHERE id = ?").run(id);
+  const remettre = formulaire(await fiche(), 'value="en_ligne"');
+  assert.match(remettre, /data-confirmer="Remettre en ligne \?/);
+  assert.match(remettre, /<button class="bouton secondaire">Remettre en ligne<\/button>/);
+  // retirée : remettre en ligne reste le geste principal, sans question
+  s.db.prepare("UPDATE annonces SET etat = 'retiree' WHERE id = ?").run(id);
+  const retiree = formulaire(await fiche(), 'value="en_ligne"');
+  assert.match(retiree, /<button class="bouton">Remettre en ligne<\/button>/);
+  assert.doesNotMatch(retiree, /data-confirmer/);
   await s.fermer();
 });

@@ -59,10 +59,10 @@ ${contenu}
 </html>`);
 }
 
-// pleinePage : le contenu prend toute la largeur et porte son propre <h1>.
-export function page({ titre, utilisateur = null, actif = '', contenu, pleinePage = false }) {
+// pleinePage : le contenu prend toute la largeur et porte son propre <h1>. accueil : où mène le logo (la page publique a le sien).
+export function page({ titre, utilisateur = null, actif = '', contenu, pleinePage = false, accueil = '/' }) {
   const liens = utilisateur ? [...MENU, ...(utilisateur.role === 'admin' ? MENU_ADMIN : [])] : [];
-  return gabarit({ langue: 'fr', accueil: '/', liens, evitement: 'Aller au contenu', navigation: 'Navigation principale',
+  return gabarit({ langue: 'fr', accueil, liens, evitement: 'Aller au contenu', navigation: 'Navigation principale',
     deconnexion: 'Déconnexion', titre, utilisateur, actif, contenu, pleinePage });
 }
 

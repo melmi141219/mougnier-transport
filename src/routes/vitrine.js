@@ -23,7 +23,8 @@ export function routesVitrine(app, { db, horloge, dossierFichiers }) {
   const photos = id => db.prepare("SELECT id FROM fichiers WHERE annonce_id = ? AND supprime_le IS NULL AND type_mime LIKE 'image/%' ORDER BY id").all(id);
   const envois = new Map(); // visiteur → heures de ses demandes enregistrées dans l'heure, en mémoire seulement
 
-  const repondre = (res, statut, titre, contenu) => res.status(statut).send(page({ titre, contenu }));
+  // le logo ramène à la liste : « / » mènerait un visiteur à la page de connexion
+  const repondre = (res, statut, titre, contenu) => res.status(statut).send(page({ titre, contenu, accueil: '/a-vendre' }));
   const introuvable = res => repondre(res, 404, 'Voitures à vendre', html`<p>Cette voiture n’est plus en vente.</p>
     <p><a href="/a-vendre">Voir les voitures à vendre</a></p>`);
   // Aucune erreur ne sort d'ici vers le gestionnaire commun : n'importe qui pourrait remplir le journal en boucle.
@@ -42,7 +43,7 @@ export function routesVitrine(app, { db, horloge, dossierFichiers }) {
       ['Énergie et boîte', a.energie_boite]].filter(([, valeur]) => valeur != null);
     repondre(res, statut, libelle, html`
       ${galerie.length ? html`<div class="photos">${galerie.map(p =>
-        html`<img class="fluide" src="/a-vendre/photos/${p.id}" alt="${libelle}" loading="lazy">`)}</div>` : ''}
+        html`<a class="fluide" href="/a-vendre/photos/${p.id}"><img src="/a-vendre/photos/${p.id}" alt="${libelle}" loading="lazy"></a>`)}</div>` : ''}
       <section class="carte">
         <p class="prix">${fcfa(a.prix)}</p>
         <p class="discret">rendu à Libreville, dédouané, tous frais compris</p>
@@ -62,7 +63,8 @@ export function routesVitrine(app, { db, horloge, dossierFichiers }) {
           <p class="actions"><button class="bouton">Envoyer ma demande</button></p>
           <p class="discret">Votre demande ne vous engage pas encore : nous vous écrivons sur WhatsApp pour la confirmer et préparer le contrat.</p>
         </form>` : html`<p>Cette voiture est réservée. D’autres arrivent : écrivez-nous sur WhatsApp au +241 77 22 99 98.</p>`}
-      </section>`);
+      </section>
+      <p><a href="/a-vendre">Voir les autres voitures</a></p>`);
   };
 
   app.get('/a-vendre', garde((req, res) => {
@@ -100,6 +102,9 @@ export function routesVitrine(app, { db, horloge, dossierFichiers }) {
     const a = annonce(entier(req.params.id));
     return a ? fiche(res, a) : introuvable(res);
   }));
+
+  // l'adresse que laisse une demande refusée (400, 429) : rouverte plus tard, elle mène à la fiche, pas à la connexion
+  app.get('/a-vendre/:id/demande', (req, res) => res.redirect(302, `/a-vendre/${entier(req.params.id) ?? ''}`));
 
   app.post('/a-vendre/:id/demande', garde((req, res) => {
     const merci = () => res.redirect(303, '/a-vendre/merci');

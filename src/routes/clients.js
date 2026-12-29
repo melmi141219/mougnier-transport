@@ -247,6 +247,7 @@ export function routesClients(app, { db, horloge }) {
       + (SELECT COUNT(*) FROM penalites WHERE client_id = :id) AS n`).get({ id: client.id }).n;
     if (lie > 0) throw new Refus(409, 'Ce client a des voitures ou des mouvements d’argent : il ne peut pas être supprimé.');
     db.prepare('DELETE FROM relances WHERE client_id = ?').run(client.id);
+    db.prepare('UPDATE demandes SET client_id = NULL, commande_id = NULL WHERE client_id = ?').run(client.id); // la demande du site reste, sans le client supprimé
     db.prepare('DELETE FROM commandes WHERE client_id = ?').run(client.id);
     db.prepare('DELETE FROM clients WHERE id = ?').run(client.id);
     res.redirect(302, '/clients');

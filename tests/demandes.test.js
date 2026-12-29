@@ -34,8 +34,11 @@ test('valider : nouveau client, nouvelle voiture au forfait de l’annonce', asy
   const page = await fiche.text();
   assert.doesNotMatch(page, /style="/);
   for (const morceau of ['Client Essai', '066 12 34 56', 'Bonjour, est-elle disponible ?', '09/11/2026', 'Kia Picanto full option 2019',
-    '6 500 000 F', 'Nouveau client', 'Valider', 'Refuser', `action="/demandes/${id}/valider"`, `action="/demandes/${id}/refuser"`])
+    '6 500 000 F', 'Nouveau client', 'Valider', 'Refuser', `action="/demandes/${id}/valider"`, `action="/demandes/${id}/refuser"`,
+    '<h1>Demande de Client Essai</h1>',
+    `<form method="post" action="/demandes/${id}/refuser" class="carte" data-confirmer="Refuser cette demande ? Elle ne pourra plus être validée.">`])
     assert.ok(page.includes(morceau), morceau);
+  assert.equal(page.split('<span class="montant">6 500 000 F</span>').length, 3); // le prix ne se coupe pas en fin de ligne
   // la réponse WhatsApp est prête, rien ne part tout seul
   const lien = page.match(/href="https:\/\/wa\.me\/24166123456\?text=([^"]+)"[^>]*>Répondre sur WhatsApp</);
   assert.ok(lien, 'lien Répondre sur WhatsApp');
@@ -135,6 +138,12 @@ test('double validation impossible : une seule voiture, une seule commande', asy
     const r = await valider(s, id);
     assert.equal(r.status, 409, String(id));
   }
+  // une annonce qui n'est pas en ligne, même sans voiture liée : 409, et elle garde son état
+  for (const etat of ['retiree', 'vendue', 'brouillon']) {
+    const fermee = creerAnnonce(s, { etat });
+    assert.equal((await valider(s, creerDemande(s, fermee))).status, 409, etat);
+    assert.equal(ligne(s, 'annonces', fermee).etat, etat);
+  }
   assert.deepEqual(compter(s), apres);
   assert.deepEqual(compter(s), [1, 1, 1]);
   assert.equal(ligne(s, 'demandes', seconde).etat, 'nouvelle');
@@ -167,6 +176,55 @@ test('voiture liée déjà vendue ou remise entre-temps : 409, et rien n’est �
   await s.fermer();
 });
 
+test('réservée : pas de remise en ligne tant que la vente vit, donc jamais deux voitures pour une annonce', async () => {
+  const s = await demarrer();
+  const annonce = creerAnnonce(s);
+  const premiere = creerDemande(s, annonce);
+  assert.equal((await valider(s, premiere)).status, 302);
+  const voiture = ligne(s, 'annonces', annonce).vehicule_id;
+  const clientA = ligne(s, 'demandes', premiere).client_id;
+  const remettre = () => s.post(`/annonces/${annonce}/etat`, { etat: 'en_ligne' }, s.collab);
+  const refus = await remettre();
+  assert.equal(refus.status, 400);
+  assert.match(await refus.text(), /Annuler cette voiture/);
+  assert.equal(ligne(s, 'annonces', annonce).etat, 'reservee');
+  // la vente annulée par l'administrateur, l'annonce revient en ligne ; la voiture annulée liée bloque la validation
+  assert.equal((await s.post(`/vehicules/${voiture}/annuler`, {}, s.admin)).status, 302);
+  assert.equal((await remettre()).status, 302);
+  const seconde = creerDemande(s, annonce, { nom: 'Autre Visiteur', telephone: '066 00 00 02' });
+  const bloquee = await valider(s, seconde);
+  assert.equal(bloquee.status, 409);
+  const message = await bloquee.text();
+  assert.match(message, /ne se vend pas une deuxième fois/);
+  assert.match(message, /Annulée : liez l’annonce à une autre voiture, ou enlevez la voiture liée/);
+  // la voiture annulée enlevée de l'annonce : une seule vente vivante, et le premier client ne doit plus rien
+  const champs = { marque: 'Kia', modele: 'Picanto', version: 'full option', annee: '2019', prix: '6 500 000', a_la_commande: '2 000 000' };
+  assert.equal((await s.post(`/annonces/${annonce}`, { ...champs, vehicule_id: '' }, s.collab)).status, 302);
+  assert.equal((await valider(s, seconde)).status, 302);
+  assert.equal(s.db.prepare("SELECT COUNT(*) AS n FROM vehicules WHERE type = 'vente' AND annulee = 0").get().n, 1);
+  assert.equal(compteClient(s.db, clientA, s.aujourdhui).total, 0);
+  assert.equal(compteClient(s.db, ligne(s, 'demandes', seconde).client_id, s.aujourdhui).total, 6500000);
+  await s.fermer();
+});
+
+test('un client en double créé par une demande se supprime, une fois sa voiture passée au vrai client', async () => {
+  const s = await demarrer();
+  const vrai = creerClient(s, 'Client Essai', '066 12 34 56');
+  const commande = Number(s.db.prepare("INSERT INTO commandes (client_id, mode, cree_le) VALUES (?, 'unique', '2026-11-01')").run(vrai).lastInsertRowid);
+  const annonce = creerAnnonce(s);
+  const id = creerDemande(s, annonce);
+  assert.equal((await valider(s, id, '')).status, 302); // « Nouveau client » choisi par erreur
+  const double = ligne(s, 'demandes', id).client_id;
+  assert.notEqual(double, vrai);
+  const voiture = ligne(s, 'annonces', annonce).vehicule_id;
+  assert.equal((await s.post(`/vehicules/${voiture}/reaffecter`, { commande_id: String(commande) }, s.admin)).status, 302);
+  assert.equal((await s.post(`/clients/${double}/supprimer`, {}, s.admin)).status, 302);
+  assert.equal(ligne(s, 'clients', double), undefined);
+  const d = ligne(s, 'demandes', id);
+  assert.deepEqual([d.etat, d.client_id, d.commande_id], ['validee', null, null]);
+  await s.fermer();
+});
+
 test('refuser : avec ou sans motif, et seulement une demande à traiter', async () => {
   const s = await demarrer();
   const annonce = creerAnnonce(s);
@@ -179,6 +237,10 @@ test('refuser : avec ou sans motif, et seulement une demande à traiter', async 
   assert.match(await (await s.get(`/demandes/${id}`, s.collab)).text(), /Refusée[\s\S]*Déjà vendue par téléphone/);
   assert.equal((await s.post(`/demandes/${sansMotif}/refuser`, { motif: '' }, s.collab)).status, 302);
   assert.equal(ligne(s, 'demandes', sansMotif).motif_refus, null);
+  assert.match(await (await s.get(`/demandes/${sansMotif}`, s.collab)).text(), /<h1>Demande d’Autre Visiteur<\/h1>/);
+  // refusée, elle ne se valide pas, même l'annonce encore en ligne
+  assert.equal((await valider(s, id)).status, 409);
+  assert.deepEqual(compter(s), [0, 0, 0]);
   // déjà refusée, ou validée : ni refusée à nouveau, ni validée
   const validee = creerDemande(s, annonce, { nom: 'Troisieme Visiteur', telephone: '066 00 00 03' });
   assert.equal((await valider(s, validee)).status, 302);

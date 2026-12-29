@@ -94,6 +94,38 @@ test('la page publique se lit sans connexion : en ligne puis réservées, sans c
   await s.fermer();
 });
 
+test('galerie de la fiche : chaque photo entière, et un appui l’ouvre en grand', async () => {
+  const s = await demarrer();
+  const id = creerAnnonce(s);
+  const photo = ajouterPhoto(s, id);
+  const fiche = await lire(s, `/a-vendre/${id}`);
+  assert.ok(fiche.texte.includes(`<a class="fluide" href="/a-vendre/photos/${photo}"><img src="/a-vendre/photos/${photo}" `
+    + 'alt="Kia Picanto full option 2019" loading="lazy"></a>'), fiche.texte);
+  const css = await (await s.get('/style.css')).text();
+  const regles = css.match(/\.photos \.fluide[^{]*\{[^}]*\}/g);
+  assert.ok(regles?.length, 'règle .photos .fluide');
+  assert.doesNotMatch(regles.join(''), /aspect-ratio|object-fit/); // une photo en hauteur n'est pas rognée
+  await s.fermer();
+});
+
+test('chaque page publique ramène à la liste, jamais à la page de connexion', async () => {
+  const s = await demarrer();
+  const enLigne = creerAnnonce(s), reservee = creerAnnonce(s, { etat: 'reservee' });
+  for (const chemin of ['/a-vendre', `/a-vendre/${enLigne}`, `/a-vendre/${reservee}`, '/a-vendre/merci', '/a-vendre/999']) {
+    const r = await lire(s, chemin);
+    assert.ok(r.texte.includes('<a class="marque" href="/a-vendre">'), chemin);
+    assert.doesNotMatch(r.texte, /href="\/"/, chemin);
+  }
+  for (const id of [enLigne, reservee])
+    assert.ok((await lire(s, `/a-vendre/${id}`)).texte.includes('<a href="/a-vendre">Voir les autres voitures</a>'), String(id));
+  // une demande refusée laisse l'adresse …/demande : rouverte plus tard, elle mène à la fiche
+  for (const [chemin, vers] of [[`/a-vendre/${enLigne}/demande`, `/a-vendre/${enLigne}`], ['/a-vendre/abc/demande', '/a-vendre/']]) {
+    const r = await lire(s, chemin);
+    assert.deepEqual([r.statut, r.entetes.location], [302, vers], chemin);
+  }
+  await s.fermer();
+});
+
 test('aucune fuite : ni la voiture liée, ni un client, ni une demande, ni l’auteur de l’annonce', async () => {
   const s = await demarrer();
   const voiture = Number(s.db.prepare(`INSERT INTO vehicules (type, marque, modele, chassis, achat, achat_reel_won, notes)
@@ -324,7 +356,7 @@ test('toutes les autres pages restent fermées à un visiteur anonyme', async ()
   const chemins = app.router.stack.filter(l => l.route?.methods.get).map(l => l.route.path);
   assert.ok(chemins.length >= 30, `${chemins.length} pages seulement`);
   const publiques = chemins.filter(c => c === '/connexion' || c.startsWith('/a-vendre'));
-  assert.deepEqual(publiques.sort(), ['/a-vendre', '/a-vendre/:id', '/a-vendre/merci', '/a-vendre/photos/:id', '/connexion']);
+  assert.deepEqual(publiques.sort(), ['/a-vendre', '/a-vendre/:id', '/a-vendre/:id/demande', '/a-vendre/merci', '/a-vendre/photos/:id', '/connexion']);
   for (const chemin of chemins.filter(c => !publiques.includes(c))) {
     assert.equal(typeof chemin, 'string', String(chemin));
     const r = await envoyer(s, chemin.replace(/:\w+/g, '1'), { entetes: parInternet() });

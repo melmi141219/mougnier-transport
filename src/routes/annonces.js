@@ -8,7 +8,7 @@ import { creerVoiture } from './vehicules.js';
 import { fcfa, dateFr } from '../format.js';
 import { numeroWhatsApp, lienWhatsApp } from '../telephone.js';
 import { msgAnnonceGroupe, msgReponseDemande } from '../messages.js';
-import { libelleVoiture, libelleStatut } from '../libelles.js';
+import { libelleVoiture, libelleStatut, de } from '../libelles.js';
 import { Refus, texte, entier, entierFacultatif, montantObligatoire, montantFacultatif } from '../saisie.js';
 
 export const PHOTOS_ANNONCE_MAX = 12;
@@ -45,7 +45,7 @@ const champs = (a, voitures) => html`<p class="note">Tout ce qui est écrit ici 
     ${champ('À verser à la commande (F)', 'a_la_commande', a.a_la_commande, { aide: 'facultatif, pas plus que le prix' })}
     ${voitures ? choix('Voiture liée (facultatif)', 'vehicule_id', [['', '— Aucune —'],
       ...voitures.map(v => [v.id, [libelleVoiture(v), v.chassis, libelleStatut(v.statut)].filter(Boolean).join(' — ')])], a.vehicule_id) : ''}
-    ${champ('Description', 'description', a.description, { aide: '1 000 caractères au plus' })}
+    <label class="champ"><span>Description</span><textarea name="description" rows="4" maxlength="1000">${a.description ?? ''}</textarea><small>1 000 caractères au plus</small></label>
   </div>`;
 
 const tableDemandes = (demandes, voiture) => html`<div class="defile"><table>
@@ -120,6 +120,9 @@ export function routesAnnonces(app, { db, horloge, dossierFichiers }) {
     if (voitures && voiture && !voitures.some(v => v.id === voiture.id)) voitures.unshift(voiture);
     const bouton = vers => vers === 'en_ligne' ? (a.etat === 'brouillon' ? 'Mettre en ligne' : 'Remettre en ligne')
       : vers === 'retiree' ? 'Retirer de la vente' : 'Marquer vendue';
+    // ce qui ne se défait pas, ou rouvre une voiture déjà réservée, demande confirmation
+    const question = vers => vers === 'vendue' ? 'Marquer cette voiture vendue ? Elle disparaît de la page publique et ne pourra plus être remise en ligne.'
+      : vers === 'en_ligne' && a.etat === 'reservee' ? 'Remettre en ligne ? La voiture revient sur la page publique, ouverte à de nouvelles demandes.' : null;
     res.page(libelleVoiture(a), html`
       <section class="carte"><dl class="fiche">
         <dt>État</dt><dd><span class="etat">${ETATS[a.etat]}</span></dd>
@@ -128,8 +131,8 @@ export function routesAnnonces(app, { db, horloge, dossierFichiers }) {
         <dt>Voiture liée</dt><dd>${voiture ? html`<a href="/vehicules/${voiture.id}">${libelleVoiture(voiture)}</a>` : '—'}</dd>
         <dt>Créée le</dt><dd>${dateFr(a.cree_le)} par ${a.par}</dd>
       </dl>
-      <div class="actions">${PASSAGES[a.etat].map(vers => html`<form method="post" action="/annonces/${a.id}/etat">
-          <input type="hidden" name="etat" value="${vers}"><button class="bouton${vers === 'en_ligne' ? '' : ' secondaire'}">${bouton(vers)}</button></form>`)}
+      <div class="actions">${PASSAGES[a.etat].map(vers => html`<form method="post" action="/annonces/${a.id}/etat"${question(vers) ? html` data-confirmer="${question(vers)}"` : ''}>
+          <input type="hidden" name="etat" value="${vers}"><button class="bouton${vers === 'en_ligne' && a.etat !== 'reservee' ? '' : ' secondaire'}">${bouton(vers)}</button></form>`)}
         <button type="button" class="bouton secondaire" data-copier="${msgAnnonceGroupe({ libelle: libelleVoiture(a), prix: a.prix, id: a.id })}">Copier le message pour le groupe</button>
         <a href="/a-vendre/${a.id}">Voir la page publique de l’annonce</a></div>
       </section>
@@ -138,7 +141,7 @@ export function routesAnnonces(app, { db, horloge, dossierFichiers }) {
       ${photos.length ? html`<p class="discret">La première photo sert de vignette sur la page publique.</p>
         <div class="photos">${photos.map(p => html`<figure>
         <a href="/fichiers/${p.id}"><img class="vignette" src="/fichiers/${p.id}" alt="${p.nom_origine}"></a>
-        <form method="post" action="/annonces/${a.id}/photos/${p.id}/supprimer"><button class="lien">Retirer</button></form></figure>`)}</div>`
+        <form method="post" action="/annonces/${a.id}/photos/${p.id}/supprimer" data-confirmer="Retirer cette photo ?"><button class="lien">Retirer</button></form></figure>`)}</div>`
         : html`<p class="discret">Pas encore de photo. Il en faut au moins une pour mettre l’annonce en ligne.</p>`}
       ${photos.length < PHOTOS_ANNONCE_MAX ? html`<label class="champ"><span>Ajouter des photos</span>
         <input type="file" accept="image/jpeg,image/png,image/webp" multiple data-depot="/annonces/${a.id}/photos"></label>
@@ -168,7 +171,11 @@ export function routesAnnonces(app, { db, horloge, dossierFichiers }) {
     const vers = String(req.body.etat ?? '');
     if (!PASSAGES[a.etat].includes(vers)) throw new Refus(400, `Passage impossible : l’annonce est « ${ETATS[a.etat]} ».`);
     if (a.etat === 'brouillon' && !photosDe(a.id).length) throw new Refus(400, 'Ajoutez au moins une photo avant de mettre l’annonce en ligne.');
-    // réservée, la voiture liée est celle du client : elle n'est plus libre, et c'est normal
+    // réservée, la voiture liée est vendue au client : tant que cette vente vit, la remettre en ligne la vendrait deux fois
+    if (a.etat === 'reservee' && vers === 'en_ligne' && a.vehicule_id
+      && db.prepare("SELECT 1 FROM vehicules WHERE id = ? AND type = 'vente' AND annulee = 0").get(a.vehicule_id))
+      throw new Refus(400, 'La voiture liée est vendue au client qui l’a réservée : la remettre en ligne la vendrait une deuxième fois. Annulez d’abord cette vente (bouton « Annuler cette voiture », administrateur, sur la page de la voiture), ou remettez la voiture « à moi » par script, puis remettez l’annonce en ligne.');
+    // réservée puis annulée ou remise « à moi », la voiture liée n'est pas libre au sens des autres annonces, et c'est normal
     if (vers === 'en_ligne' && a.etat !== 'reservee' && a.vehicule_id && !voituresLibres(a.id).some(v => v.id === a.vehicule_id))
       throw new Refus(400, 'La voiture liée est déjà sur une autre annonce ou n’est plus libre : changez la voiture liée d’abord.');
     if (vers === 'vendue' && a.vehicule_id
@@ -215,9 +222,9 @@ export function routesAnnonces(app, { db, horloge, dossierFichiers }) {
     const lien = lienWhatsApp(d.telephone, msgReponseDemande({ nom: d.nom, libelle, prix: a.prix }));
     const clients = clientsDuNumero(d.telephone);
     const client = d.client_id && db.prepare('SELECT id, nom FROM clients WHERE id = ?').get(d.client_id);
-    res.page(`Demande de ${d.nom}`, html`
+    res.page(`Demande ${de(d.nom)}${d.nom}`, html`
       <section class="carte"><dl class="fiche">
-        <dt>Voiture</dt><dd><a href="/annonces/${a.id}">${libelle}</a> — ${fcfa(a.prix)} (annonce ${ETATS[a.etat].toLowerCase()})</dd>
+        <dt>Voiture</dt><dd><a href="/annonces/${a.id}">${libelle}</a> — <span class="montant">${fcfa(a.prix)}</span> (annonce ${ETATS[a.etat].toLowerCase()})</dd>
         <dt>Nom</dt><dd>${d.nom}</dd>
         <dt>Téléphone</dt><dd>${d.telephone}</dd>
         <dt>Message</dt><dd>${d.message ?? '—'}</dd>
@@ -232,7 +239,7 @@ export function routesAnnonces(app, { db, horloge, dossierFichiers }) {
       <h2>Valider la demande</h2>
       ${a.etat === 'en_ligne' ? html`<form method="post" action="/demandes/${d.id}/valider" class="carte"
         data-confirmer="Valider la demande ? La commande et la voiture sont créées, et l’annonce passe « Réservée ».">
-        <p>La validation crée la commande au forfait et la voiture au prix de l’annonce (${fcfa(a.prix)}), puis l’annonce passe « Réservée ».
+        <p>La validation crée la commande au forfait et la voiture au prix de l’annonce (<span class="montant">${fcfa(a.prix)}</span>), puis l’annonce passe « Réservée ».
           Complétez ensuite la fiche du client et émettez le contrat.</p>
         ${clients.length ? html`<p class="note">${clients.length > 1 ? `${clients.length} clients ont` : 'Un client a'} déjà ce numéro WhatsApp.</p>` : ''}
         ${choix('Client', 'client_id', [...clients.map(c => [c.id, `Rattacher à ce client : ${c.nom} (${c.telephone})`]),
@@ -241,7 +248,7 @@ export function routesAnnonces(app, { db, horloge, dossierFichiers }) {
         : html`<p class="note">L’annonce est « ${ETATS[a.etat]} » : cette demande ne peut pas être validée. Refusez-la, ou gardez-la
           si la voiture revient en ligne.</p>`}
       <h2>Refuser la demande</h2>
-      <form method="post" action="/demandes/${d.id}/refuser" class="carte">
+      <form method="post" action="/demandes/${d.id}/refuser" class="carte" data-confirmer="Refuser cette demande ? Elle ne pourra plus être validée.">
         ${champ('Motif (facultatif)', 'motif', '', { aide: 'pour vous seulement : le visiteur ne le voit pas' })}
         <p class="actions"><button class="bouton danger">Refuser</button></p></form>`}
       <p class="actions"><a href="/annonces">Retour aux annonces</a></p>`, { actif: '/annonces' });
@@ -267,7 +274,7 @@ export function routesAnnonces(app, { db, horloge, dossierFichiers }) {
         const { changes } = db.prepare(`UPDATE vehicules SET type = 'vente', client_id = ?, commande_id = ?, forfait = ?, a_la_commande = ?
           WHERE id = ? AND type = 'perso' AND client_id IS NULL AND annulee = 0 AND statut <> 'remise'`)
           .run(clientId, commandeId, a.prix, a.a_la_commande, vehiculeId);
-        if (changes !== 1) throw new Refus(409, 'La voiture liée à l’annonce n’est plus libre (elle a un client, ou elle est remise ou annulée) : changez la voiture liée de l’annonce, ou enlevez-la, puis validez à nouveau.');
+        if (changes !== 1) throw new Refus(409, 'La voiture liée à l’annonce n’est plus libre (elle a un client, ou elle est remise ou annulée) : rien n’a été enregistré. Vendue ou remise, elle ne se vend pas une deuxième fois : retirez l’annonce et refusez la demande. Annulée : liez l’annonce à une autre voiture, ou enlevez la voiture liée, puis validez à nouveau.');
       } else {
         vehiculeId = creerVoiture(db, 'vente', { commande_id: commandeId, marque: a.marque, modele: a.modele, version: a.version, annee: a.annee,
           kilometrage: a.kilometrage, couleur: a.couleur, energie_boite: a.energie_boite, forfait: a.prix, a_la_commande: a.a_la_commande }).id;
