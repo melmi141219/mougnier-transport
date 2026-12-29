@@ -1,4 +1,4 @@
-// Ce qu'il y a à faire aujourd'hui : relances, annonces, douane à encaisser, voitures à remettre.
+// Ce qu'il y a à faire aujourd'hui : demandes du site, relances, annonces, douane à encaisser, voitures à remettre.
 // Chaque action porte son message prêt ; rien n'est envoyé d'ici.
 import { reglage } from './db.js';
 import { compteClient } from './compte.js';
@@ -13,7 +13,7 @@ const JOURS_ENTRE_RELANCES_DE_RETARD = 3;
 const JOURS_AVANT_RELANCE_ACHAT = 3; // après la date de commande
 const JOURS_ENTRE_RELANCES_ACHAT = 7;
 const JOURS_AVANT_ARRIVEE_DOCUMENTS = 15; // les documents de transport doivent être là avant que le conteneur arrive
-const ORDRE = ['retard', 'relance_solde', 'relance_achat', 'prevenir_arrivee', 'douane', 'penalites', 'annonce_depart', 'annonce_arrivee', 'eta_depassee',
+const ORDRE = ['demande_site', 'retard', 'relance_solde', 'relance_achat', 'prevenir_arrivee', 'douane', 'penalites', 'annonce_depart', 'annonce_arrivee', 'eta_depassee',
   'documents_manquants', 'a_remettre'];
 
 export function actionsDuJour(db, aujourdhui) {
@@ -156,6 +156,11 @@ export function actionsDuJour(db, aujourdhui) {
         titre: `${ct.numero} : ${manquants} document(s) de transport manquant(s)` });
     }
   }
+
+  // Demandes envoyées depuis la page publique : rien à envoyer d'ici, elles se valident ou se refusent sur leur page.
+  for (const d of db.prepare(`SELECT d.id, d.nom, a.marque, a.modele, a.version, a.annee, a.prix FROM demandes d
+    JOIN annonces a ON a.id = d.annonce_id WHERE d.etat = 'nouvelle' ORDER BY d.id`).all())
+    actions.push({ type: 'demande_site', demandeId: d.id, titre: `${d.nom} — demande pour ${libelleVoiture(d)}`, montant: d.prix });
 
   return actions.sort((a, b) => ORDRE.indexOf(a.type) - ORDRE.indexOf(b.type));
 }

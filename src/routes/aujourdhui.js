@@ -6,6 +6,7 @@ import { Refus, entier, parmi } from '../saisie.js';
 import { alertesAdmin } from '../alertes.js';
 
 export const SECTIONS = [
+  ['demande_site', 'Demandes du site à traiter'],
   ['retard', 'Paiements en retard'],
   ['relance_solde', 'Soldes à relancer avant l’arrivée'],
   ['relance_achat', 'Prix d’achat à encaisser'],
@@ -41,6 +42,7 @@ export function routesAujourdhui(app, { db, horloge, dossierSauvegardes }) {
       </form>
     </div>` : ''}
     <p class="actions">
+      ${a.demandeId ? html`<a href="/demandes/${a.demandeId}">Voir la demande</a>` : ''}
       ${a.clientId ? html`<a href="/clients/${a.clientId}">Fiche du client</a>` : ''}
       ${a.vehiculeId ? html`<a href="/vehicules/${a.vehiculeId}">Fiche de la voiture</a>` : ''}
       ${a.conteneurId ? html`<a href="/conteneurs/${a.conteneurId}">Conteneur</a>` : ''}

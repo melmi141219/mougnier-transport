@@ -155,3 +155,10 @@ export function msgAnnonceGroupe({ libelle, prix, id }) {
   return `${libelle} — ${fcfa(prix)} rendu à Libreville, dédouané, tous frais compris.`
     + ` Photos et commande : https://transport.mougniertech.com/a-vendre/${id}. MOUGNIER TRANSPORT, +241 77 22 99 98.`;
 }
+
+// Réponse privée à une demande envoyée depuis la page publique.
+export function msgReponseDemande({ nom, libelle, prix }) {
+  return `Bonjour ${nom}, ici MOUGNIER TRANSPORT. Nous avons bien reçu votre demande pour la ${libelle},`
+    + ` à ${fcfa(prix)} rendu à Libreville, dédouané, tous frais compris.`
+    + ' Pouvez-vous nous confirmer votre commande ? Nous préparerons ensuite le contrat.';
+}

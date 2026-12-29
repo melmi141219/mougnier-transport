@@ -1,10 +1,13 @@
 // « À vendre » : les annonces de la page publique /a-vendre (photos, fiche, prix tout compris) et les demandes
 // des visiteurs. Ouvert à tous les comptes internes ; les partenaires sont arrêtés par cloisonnerPartenaires.
 import { html, champ, choix } from '../html.js';
+import { transaction } from '../db.js';
 import { retirerMetadonneesJpeg, supprimerFichier, typeFichier } from '../fichiers.js';
 import { lireDepot, deposer } from './fichiers.js';
+import { creerVoiture } from './vehicules.js';
 import { fcfa, dateFr } from '../format.js';
-import { msgAnnonceGroupe } from '../messages.js';
+import { numeroWhatsApp, lienWhatsApp } from '../telephone.js';
+import { msgAnnonceGroupe, msgReponseDemande } from '../messages.js';
 import { libelleVoiture, libelleStatut } from '../libelles.js';
 import { Refus, texte, entier, entierFacultatif, montantObligatoire, montantFacultatif } from '../saisie.js';
 
@@ -191,5 +194,97 @@ export function routesAnnonces(app, { db, horloge, dossierFichiers }) {
     if (!photo) throw new Refus(404, 'Cette photo n’existe pas.');
     supprimerFichier(db, dossierFichiers, photo.id, horloge());
     res.redirect(302, `/annonces/${a.id}`);
+  });
+
+  const trouverDemande = req => {
+    const id = entier(req.params.id);
+    const d = id && db.prepare('SELECT * FROM demandes WHERE id = ?').get(id);
+    if (!d) throw new Refus(404, 'Cette demande n’existe pas.');
+    return d;
+  };
+  // Même numéro une fois lu par numeroWhatsApp des deux côtés : un numéro vide ou illisible ne ressemble à aucun autre.
+  const clientsDuNumero = telephone => {
+    const numero = numeroWhatsApp(telephone);
+    return numero ? db.prepare('SELECT id, nom, telephone FROM clients ORDER BY nom').all().filter(c => numeroWhatsApp(c.telephone) === numero) : [];
+  };
+
+  app.get('/demandes/:id', (req, res) => {
+    const d = trouverDemande(req);
+    const a = db.prepare('SELECT * FROM annonces WHERE id = ?').get(d.annonce_id);
+    const libelle = libelleVoiture(a);
+    const lien = lienWhatsApp(d.telephone, msgReponseDemande({ nom: d.nom, libelle, prix: a.prix }));
+    const clients = clientsDuNumero(d.telephone);
+    const client = d.client_id && db.prepare('SELECT id, nom FROM clients WHERE id = ?').get(d.client_id);
+    res.page(`Demande de ${d.nom}`, html`
+      <section class="carte"><dl class="fiche">
+        <dt>Voiture</dt><dd><a href="/annonces/${a.id}">${libelle}</a> — ${fcfa(a.prix)} (annonce ${ETATS[a.etat].toLowerCase()})</dd>
+        <dt>Nom</dt><dd>${d.nom}</dd>
+        <dt>Téléphone</dt><dd>${d.telephone}</dd>
+        <dt>Message</dt><dd>${d.message ?? '—'}</dd>
+        <dt>Reçue le</dt><dd>${dateFr(d.recue_le)}</dd>
+        <dt>État</dt><dd><span class="etat">${ETATS_DEMANDE[d.etat]}</span>${d.traitee_le ? ` le ${dateFr(d.traitee_le)} par ${d.traitee_par}` : ''}</dd>
+        ${client ? html`<dt>Client</dt><dd><a href="/clients/${client.id}">${client.nom}</a> — commande n° ${d.commande_id}</dd>` : ''}
+        ${d.motif_refus ? html`<dt>Motif du refus</dt><dd>${d.motif_refus}</dd>` : ''}
+      </dl>
+      <div class="actions">${lien ? html`<a class="bouton secondaire" href="${lien}" target="_blank" rel="noopener">Répondre sur WhatsApp</a>`
+        : html`<span class="etat retard">numéro WhatsApp illisible</span>`}</div></section>
+      ${d.etat !== 'nouvelle' ? '' : html`
+      <h2>Valider la demande</h2>
+      ${a.etat === 'en_ligne' ? html`<form method="post" action="/demandes/${d.id}/valider" class="carte"
+        data-confirmer="Valider la demande ? La commande et la voiture sont créées, et l’annonce passe « Réservée ».">
+        <p>La validation crée la commande au forfait et la voiture au prix de l’annonce (${fcfa(a.prix)}), puis l’annonce passe « Réservée ».
+          Complétez ensuite la fiche du client et émettez le contrat.</p>
+        ${clients.length ? html`<p class="note">${clients.length > 1 ? `${clients.length} clients ont` : 'Un client a'} déjà ce numéro WhatsApp.</p>` : ''}
+        ${choix('Client', 'client_id', [...clients.map(c => [c.id, `Rattacher à ce client : ${c.nom} (${c.telephone})`]),
+          ['', `Nouveau client : ${d.nom}`]])}
+        <p class="actions"><button class="bouton">Valider</button></p></form>`
+        : html`<p class="note">L’annonce est « ${ETATS[a.etat]} » : cette demande ne peut pas être validée. Refusez-la, ou gardez-la
+          si la voiture revient en ligne.</p>`}
+      <h2>Refuser la demande</h2>
+      <form method="post" action="/demandes/${d.id}/refuser" class="carte">
+        ${champ('Motif (facultatif)', 'motif', '', { aide: 'pour vous seulement : le visiteur ne le voit pas' })}
+        <p class="actions"><button class="bouton danger">Refuser</button></p></form>`}
+      <p class="actions"><a href="/annonces">Retour aux annonces</a></p>`, { actif: '/annonces' });
+  });
+
+  // Tout ou rien : client, commande au forfait, voiture au prix de l'annonce, annonce réservée, demande validée.
+  // Tout est relu dans la transaction : une 2e validation, ou une voiture vendue entre-temps, n'écrit rien.
+  app.post('/demandes/:id/valider', (req, res) => {
+    const clientId = transaction(db, () => {
+      const d = trouverDemande(req);
+      const a = db.prepare('SELECT * FROM annonces WHERE id = ?').get(d.annonce_id);
+      if (d.etat !== 'nouvelle') throw new Refus(409, 'Cette demande est déjà traitée.');
+      if (a.etat !== 'en_ligne') throw new Refus(409, `L’annonce est « ${ETATS[a.etat]} » : cette demande ne peut pas être validée.`);
+      const jour = horloge();
+      let clientId = entierFacultatif(req.body.client_id, 'Client'); // vide : nouveau client
+      if (clientId !== null && !clientsDuNumero(d.telephone).some(c => c.id === clientId))
+        throw new Refus(400, 'Ce client n’a pas le même numéro WhatsApp que la demande : choisissez un client proposé, ou un nouveau client.');
+      if (clientId === null) clientId = Number(db.prepare('INSERT INTO clients (nom, telephone, notes, cree_le) VALUES (?, ?, ?, ?)')
+        .run(d.nom, d.telephone, `Demande du site du ${dateFr(d.recue_le)}${d.message ? ` : ${d.message}` : ''}`, jour).lastInsertRowid);
+      const commandeId = Number(db.prepare("INSERT INTO commandes (client_id, mode, cree_le) VALUES (?, 'unique', ?)").run(clientId, jour).lastInsertRowid);
+      let vehiculeId = a.vehicule_id;
+      if (vehiculeId) {
+        const { changes } = db.prepare(`UPDATE vehicules SET type = 'vente', client_id = ?, commande_id = ?, forfait = ?, a_la_commande = ?
+          WHERE id = ? AND type = 'perso' AND client_id IS NULL AND annulee = 0 AND statut <> 'remise'`)
+          .run(clientId, commandeId, a.prix, a.a_la_commande, vehiculeId);
+        if (changes !== 1) throw new Refus(409, 'La voiture liée à l’annonce n’est plus libre (elle a un client, ou elle est remise ou annulée) : changez la voiture liée de l’annonce, ou enlevez-la, puis validez à nouveau.');
+      } else {
+        vehiculeId = creerVoiture(db, 'vente', { commande_id: commandeId, marque: a.marque, modele: a.modele, version: a.version, annee: a.annee,
+          kilometrage: a.kilometrage, couleur: a.couleur, energie_boite: a.energie_boite, forfait: a.prix, a_la_commande: a.a_la_commande }).id;
+      }
+      db.prepare("UPDATE annonces SET etat = 'reservee', vehicule_id = ? WHERE id = ?").run(vehiculeId, a.id);
+      db.prepare("UPDATE demandes SET etat = 'validee', client_id = ?, commande_id = ?, traitee_le = ?, traitee_par = ? WHERE id = ?")
+        .run(clientId, commandeId, jour, req.utilisateur.identifiant, d.id);
+      return clientId;
+    });
+    res.redirect(302, `/clients/${clientId}`);
+  });
+
+  app.post('/demandes/:id/refuser', (req, res) => {
+    const d = trouverDemande(req);
+    if (d.etat !== 'nouvelle') throw new Refus(400, 'Cette demande est déjà traitée : elle ne peut plus être refusée.');
+    db.prepare("UPDATE demandes SET etat = 'refusee', motif_refus = ?, traitee_le = ?, traitee_par = ? WHERE id = ?")
+      .run(texte(req.body.motif, 200), horloge(), req.utilisateur.identifiant, d.id);
+    res.redirect(302, '/annonces');
   });
 }
