@@ -18,9 +18,10 @@ const XMP = segment(0xe1, 'http://ns.adobe.com/xap/1.0/\0<x:xmpmeta>GPS</x:xmpme
 const IPTC = segment(0xed, 'Photoshop 3.0\x008BIM GPS');
 const COM = segment(0xfe, 'GPS du telephone');
 const DQT = segment(0xdb, '\0' + 'q'.repeat(64));
-// À partir de SOS, tout est recopié tel quel, même des octets qui ressemblent à un commentaire (FF FE).
-const IMAGE = Buffer.concat([Buffer.from([0xff, 0xda, 0, 8, 1, 1, 0, 0, 0x3f, 0]), Buffer.from([0x12, 0xff, 0x00, 0xff, 0xfe, 0, 4, 0x34]),
-  Buffer.from([0xff, 0xd0, 0x56, 0xff, 0xd9])]);
+// Dans l'image, FF n'est suivi que de 00 ou d'un RST (D0 à D7) : ces octets-là sont recopiés tels quels.
+const SCAN = Buffer.from([0xff, 0xda, 0, 8, 1, 1, 0, 0, 0x3f, 0, 0x12, 0xff, 0x00, 0xfe, 0, 4, 0x34, 0xff, 0xd0, 0x56]);
+const EOI = Buffer.from([0xff, 0xd9]);
+const IMAGE = Buffer.concat([SCAN, EOI]);
 const JPEG_EXIF = Buffer.concat([SOI, APP0, EXIF, XMP, Buffer.from([0xff]), IPTC, COM, DQT, IMAGE]); // un octet de remplissage avant IPTC
 
 test('retirerMetadonneesJpeg retire l’Exif et garde l’image', () => {
@@ -29,6 +30,14 @@ test('retirerMetadonneesJpeg retire l’Exif et garde l’image', () => {
   for (const trace of ['Exif', 'GPS', 'xmpmeta', 'Photoshop']) assert.ok(!propre.includes(trace), trace);
   const sansMetadonnees = Buffer.concat([SOI, APP0, DQT, IMAGE]);
   assert.ok(retirerMetadonneesJpeg(sansMetadonnees).equals(sansMetadonnees));
+});
+
+test('retirerMetadonneesJpeg : rien ne reste entre deux passes de l’image, ni après sa fin', () => {
+  const DHT = segment(0xc4, '\0\xff\xd9' + 'h'.repeat(17)); // FF D9 dans une table n'est pas la fin de l'image
+  const progressif = Buffer.concat([SOI, APP0, EXIF, DQT, SCAN, DHT, EXIF, COM, SCAN, EOI]);
+  assert.ok(retirerMetadonneesJpeg(progressif).equals(Buffer.concat([SOI, APP0, DQT, SCAN, DHT, SCAN, EOI])));
+  // photo « animée » ou double : une deuxième image, avec sa propre position GPS, suit la première
+  assert.ok(retirerMetadonneesJpeg(Buffer.concat([JPEG_EXIF, JPEG_EXIF])).equals(Buffer.concat([SOI, APP0, DQT, IMAGE])));
 });
 
 test('retirerMetadonneesJpeg laisse passer un fichier qui n’est pas un JPEG', () => {

@@ -43,20 +43,25 @@ export function typeFichier(contenu) {
 // Retirés d'une photo publiée : APP1 (Exif, dont la position GPS, et XMP), APP13 (IPTC) et les commentaires (COM).
 const METADONNEES_JPEG = new Set([0xe1, 0xed, 0xfe]);
 
-// Parcourt les segments d'un JPEG jusqu'au début de l'image (SOS) et retire ses métadonnées ; tout ce qui suit SOS
-// est recopié tel quel. Un fichier qui n'est pas un JPEG bien formé est rendu sans changement.
+// Parcourt les segments d'un JPEG jusqu'à la fin de sa première image et retire ses métadonnées ; ce qui suit cette fin
+// (deuxième image, vidéo d'une photo « animée ») n'est pas gardé. Un fichier qui n'est pas un JPEG bien formé est rendu
+// sans changement : le même objet, à l'appelant de le refuser.
 export function retirerMetadonneesJpeg(contenu) {
   if (contenu[0] !== 0xff || contenu[1] !== 0xd8) return contenu;
   const gardes = [contenu.subarray(0, 2)];
-  let i = 2;
+  let i = 2, image = false;
   while (contenu[i] === 0xff) {
     while (contenu[i + 1] === 0xff) i++; // octets de remplissage avant un marqueur
     const marqueur = contenu[i + 1];
-    if (marqueur === 0xda) return Buffer.concat([...gardes, contenu.subarray(i)]);
-    // avant SOS, seuls viennent des segments avec longueur (C0 à FE, sauf RST0-7, SOI et EOI)
+    if (marqueur === 0xd9 && image) return Buffer.concat([...gardes, contenu.subarray(i, i + 2)]);
+    // hors de l'image, seuls viennent des segments avec longueur (C0 à FE, sauf RST0-7, SOI et EOI)
     if (!(marqueur >= 0xc0 && marqueur <= 0xfe) || (marqueur >= 0xd0 && marqueur <= 0xd9) || i + 4 > contenu.length) return contenu;
-    const fin = i + 2 + contenu.readUInt16BE(i + 2);
+    let fin = i + 2 + contenu.readUInt16BE(i + 2);
     if (fin < i + 4 || fin > contenu.length) return contenu;
+    if (marqueur === 0xda) { // SOS : l'image suit, où FF n'est suivi que de 00 ou d'un RST
+      image = true;
+      while (fin < contenu.length && (contenu[fin] !== 0xff || contenu[fin + 1] === 0 || (contenu[fin + 1] & 0xf8) === 0xd0)) fin++;
+    }
     if (!METADONNEES_JPEG.has(marqueur)) gardes.push(contenu.subarray(i, fin));
     i = fin;
   }

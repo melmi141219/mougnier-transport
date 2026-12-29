@@ -49,14 +49,16 @@ const demander = (s, id, champs = {}, entetes = parInternet()) =>
   envoyer(s, `/a-vendre/${id}/demande`, { methode: 'POST', entetes, champs: { ...DEMANDE, ...champs } });
 const demandes = s => s.db.prepare('SELECT * FROM demandes ORDER BY id').all();
 const lire = (s, chemin) => envoyer(s, chemin, { entetes: parInternet() });
-const RESERVEE = 'Cette voiture est réservée. D’autres arrivent : écrivez-nous sur WhatsApp au +241 77 22 99 98.';
+// d'un seul tenant sur un téléphone, et un appui ouvre WhatsApp
+const NUMERO = '<a class="telephone" href="https://wa.me/24177229998">+241 77 22 99 98</a>.';
+const RESERVEE = `Cette voiture est réservée. D’autres arrivent : écrivez-nous sur WhatsApp au ${NUMERO}`;
 const INTROUVABLE = 'Cette voiture n’est plus en vente.';
 
 test('la page publique se lit sans connexion : en ligne puis réservées, sans cookie ni style en ligne', async () => {
   const s = await demarrer();
   const vide = await lire(s, '/a-vendre');
   assert.equal(vide.statut, 200);
-  assert.ok(vide.texte.includes('Aucune voiture à vendre pour le moment. Écrivez-nous sur WhatsApp au +241 77 22 99 98.'));
+  assert.ok(vide.texte.includes(`Aucune voiture à vendre pour le moment. Écrivez-nous sur WhatsApp au ${NUMERO}`));
   const ids = {};
   for (const etat of ['reservee', 'brouillon', 'en_ligne', 'vendue', 'retiree']) ids[etat] = creerAnnonce(s, { modele: `Modele-${etat}`, etat });
   const sansPhoto = creerAnnonce(s, { modele: 'SansPhoto', kilometrage: null });
@@ -266,7 +268,7 @@ test('trop de demandes : par visiteur venu d’Internet, et pour la journée', a
   for (let i = 1; i <= DEMANDES_PAR_HEURE; i++) assert.equal((await demander(s, id, { telephone: numero(i) })).statut, 303, String(i));
   const trop = await demander(s, id, { telephone: numero(6) });
   assert.equal(trop.statut, 429);
-  assert.ok(trop.texte.includes('Trop de demandes envoyées depuis cette connexion. Réessayez dans une heure, ou écrivez-nous sur WhatsApp au +241 77 22 99 98.'));
+  assert.ok(trop.texte.includes(`Trop de demandes envoyées depuis cette connexion. Réessayez dans une heure, ou écrivez-nous sur WhatsApp au ${NUMERO}`));
   assert.ok(trop.texte.includes(`value="${numero(6)}"`)); // la saisie n'est pas perdue
   // le même bloc IPv6 compte pour un seul visiteur ; une autre adresse passe
   assert.equal((await demander(s, id, { telephone: numero(7) }, parInternet('198.51.100.21'))).statut, 303);
@@ -283,7 +285,7 @@ test('trop de demandes : par visiteur venu d’Internet, et pour la journée', a
   const internet = await demander(s, id, { telephone: numero(30) }, parInternet('203.0.113.5'));
   for (const [statut, texte] of [[local.status, await local.text()], [internet.statut, internet.texte]]) {
     assert.equal(statut, 429);
-    assert.ok(texte.includes('Le site reçoit beaucoup de demandes aujourd’hui. Écrivez-nous sur WhatsApp au +241 77 22 99 98.'));
+    assert.ok(texte.includes(`Le site reçoit beaucoup de demandes aujourd’hui. Écrivez-nous sur WhatsApp au ${NUMERO}`));
   }
   assert.equal(s.db.prepare('SELECT COUNT(*) n FROM demandes WHERE recue_le = ?').get(s.aujourdhui).n, DEMANDES_PAR_JOUR);
   await s.fermer();

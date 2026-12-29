@@ -16,6 +16,7 @@ const HEURE_MS = 3600000;
 // Les seules colonnes lues : ni la voiture liée, ni l'auteur de l'annonce.
 const COLONNES = 'id, marque, modele, version, annee, kilometrage, couleur, energie_boite, description, prix, a_la_commande, etat';
 const VISIBLE = "etat IN ('en_ligne', 'reservee')";
+const NUMERO = html`<a class="telephone" href="https://wa.me/24177229998">+241 77 22 99 98</a>`;
 const km = n => `${milliers(n)} km`;
 
 export function routesVitrine(app, { db, horloge, dossierFichiers }) {
@@ -62,7 +63,7 @@ export function routesVitrine(app, { db, horloge, dossierFichiers }) {
           <div class="piege" aria-hidden="true"><label>Site web <input type="text" name="site" tabindex="-1" autocomplete="off"></label></div>
           <p class="actions"><button class="bouton">Envoyer ma demande</button></p>
           <p class="discret">Votre demande ne vous engage pas encore : nous vous écrivons sur WhatsApp pour la confirmer et préparer le contrat.</p>
-        </form>` : html`<p>Cette voiture est réservée. D’autres arrivent : écrivez-nous sur WhatsApp au +241 77 22 99 98.</p>`}
+        </form>` : html`<p>Cette voiture est réservée. D’autres arrivent : écrivez-nous sur WhatsApp au ${NUMERO}.</p>`}
       </section>
       <p><a href="/a-vendre">Voir les autres voitures</a></p>`);
   };
@@ -79,7 +80,7 @@ export function routesVitrine(app, { db, horloge, dossierFichiers }) {
         ${a.kilometrage != null ? html`<p>${km(a.kilometrage)}</p>` : ''}
         <p class="prix">${fcfa(a.prix)}</p>
         ${a.etat === 'reservee' ? html`<span class="etat">Réservée</span>` : ''}</li>`)}</ul>`
-        : html`<p class="note">Aucune voiture à vendre pour le moment. Écrivez-nous sur WhatsApp au +241 77 22 99 98.</p>`}`);
+        : html`<p class="note">Aucune voiture à vendre pour le moment. Écrivez-nous sur WhatsApp au ${NUMERO}.</p>`}`);
   }));
 
   app.get('/a-vendre/merci', garde((req, res) => repondre(res, 200, 'Demande envoyée', html`
@@ -123,10 +124,10 @@ export function routesVitrine(app, { db, horloge, dossierFichiers }) {
     const maintenant = Date.now();
     const recentes = visiteur ? (envois.get(visiteur) ?? []).filter(t => maintenant - t < HEURE_MS) : [];
     if (recentes.length >= DEMANDES_PAR_HEURE)
-      return refus(429, 'Trop de demandes envoyées depuis cette connexion. Réessayez dans une heure, ou écrivez-nous sur WhatsApp au +241 77 22 99 98.');
+      return refus(429, html`Trop de demandes envoyées depuis cette connexion. Réessayez dans une heure, ou écrivez-nous sur WhatsApp au ${NUMERO}.`);
     const jour = horloge();
     if (db.prepare('SELECT COUNT(*) AS n FROM demandes WHERE recue_le = ?').get(jour).n >= DEMANDES_PAR_JOUR)
-      return refus(429, 'Le site reçoit beaucoup de demandes aujourd’hui. Écrivez-nous sur WhatsApp au +241 77 22 99 98.');
+      return refus(429, html`Le site reçoit beaucoup de demandes aujourd’hui. Écrivez-nous sur WhatsApp au ${NUMERO}.`);
     // Double appui, formulaire renvoyé, numéro tapé autrement : une seule demande à traiter par numéro et par voiture.
     // Après les limites : sinon, une fois bloqué, le 303 ou le 429 dirait quel numéro attend déjà cette voiture.
     if (db.prepare("SELECT telephone FROM demandes WHERE annonce_id = ? AND etat = 'nouvelle'").all(a.id)

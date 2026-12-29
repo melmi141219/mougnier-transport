@@ -86,6 +86,11 @@ test('photos : JPEG seulement, nettoyées, 12 au plus', async () => {
     assert.equal(refus.status, 400, type);
     assert.match(await refus.text(), /Seules les photos JPEG sont acceptées ici\./);
   }
+  // une photo dont on ne sait pas lire les segments garderait sa position GPS : refusée, jamais publiée telle quelle
+  const abimee = await photo(s, id, Buffer.concat([JPEG_EXIF.subarray(0, 20), Buffer.from([0]), JPEG_EXIF.subarray(20)]));
+  assert.equal(abimee.status, 400);
+  assert.match(await abimee.text(), /Cette photo est abîmée/);
+  assert.equal(nombre(s, 'SELECT COUNT(*) n FROM fichiers WHERE annonce_id = ?', id), 1);
   for (let i = 2; i <= PHOTOS_ANNONCE_MAX; i++) assert.equal((await photo(s, id)).status, 302);
   const treizieme = await photo(s, id);
   assert.equal(treizieme.status, 400);
@@ -127,9 +132,14 @@ test('publier exige une photo, transitions permises seulement', async () => {
   await s.fermer();
 });
 
-test('message pour le groupe et lien vers la page publique', async () => {
+test('message pour le groupe et lien vers la page publique, seulement quand elle est visible', async () => {
   const s = await demarrer();
   const id = await creer(s);
+  for (const etat of ['brouillon', 'retiree', 'vendue']) {
+    s.db.prepare('UPDATE annonces SET etat = ? WHERE id = ?').run(etat, id);
+    assert.doesNotMatch(await (await s.get(`/annonces/${id}`, s.collab)).text(), /data-copier|href="\/a-vendre\/\d/, etat);
+  }
+  s.db.prepare("UPDATE annonces SET etat = 'en_ligne' WHERE id = ?").run(id);
   const fiche = await (await s.get(`/annonces/${id}`, s.collab)).text();
   assert.ok(fiche.includes(`data-copier="Kia Picanto full option 2019 — 4 500 000 F rendu à Libreville, dédouané, tous frais compris.`
     + ` Photos et commande : https://transport.mougniertech.com/a-vendre/${id}. MOUGNIER TRANSPORT, +241 77 22 99 98."`), fiche);

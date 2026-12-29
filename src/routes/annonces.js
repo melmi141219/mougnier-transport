@@ -15,9 +15,18 @@ export const PHOTOS_ANNONCE_MAX = 12;
 const ETATS = { brouillon: 'Brouillon', en_ligne: 'En ligne', reservee: 'Réservée', vendue: 'Vendue', retiree: 'Retirée' };
 // « Réservée » ne s'atteint qu'en validant une demande.
 const PASSAGES = { brouillon: ['en_ligne'], en_ligne: ['retiree', 'vendue'], reservee: ['en_ligne', 'vendue'], retiree: ['en_ligne'], vendue: [] };
+// Lisibles sans connexion : la page publique et le message du groupe n'ont de sens que pour celles-là.
+const visible = a => a.etat === 'en_ligne' || a.etat === 'reservee';
 const ETATS_DEMANDE = { nouvelle: 'À traiter', validee: 'Validée', refusee: 'Refusée' };
 // Réservée ou vendue : la voiture liée est celle du client, avec le prix déjà copié dans son forfait.
 const figee = a => a.etat === 'reservee' || a.etat === 'vendue';
+
+// Une photo dont on n'a pas su lire les segments garderait sa position GPS : refusée plutôt que publiée telle quelle.
+function nettoyerPhoto(contenu) {
+  const propre = retirerMetadonneesJpeg(contenu);
+  if (propre === contenu && contenu.length) throw new Refus(400, 'Cette photo est abîmée ou incomplète. Enregistrez-la à nouveau, puis renvoyez-la.');
+  return propre;
+}
 
 function lire(corps) {
   const a = {
@@ -133,8 +142,9 @@ export function routesAnnonces(app, { db, horloge, dossierFichiers }) {
       </dl>
       <div class="actions">${PASSAGES[a.etat].map(vers => html`<form method="post" action="/annonces/${a.id}/etat"${question(vers) ? html` data-confirmer="${question(vers)}"` : ''}>
           <input type="hidden" name="etat" value="${vers}"><button class="bouton${vers === 'en_ligne' && a.etat !== 'reservee' ? '' : ' secondaire'}">${bouton(vers)}</button></form>`)}
-        <button type="button" class="bouton secondaire" data-copier="${msgAnnonceGroupe({ libelle: libelleVoiture(a), prix: a.prix, id: a.id })}">Copier le message pour le groupe</button>
-        <a href="/a-vendre/${a.id}">Voir la page publique de l’annonce</a></div>
+        ${visible(a) ? html`<button type="button" class="bouton secondaire" data-copier="${msgAnnonceGroupe({ libelle: libelleVoiture(a), prix: a.prix, id: a.id })}">Copier le message pour le groupe</button>
+        <a href="/a-vendre/${a.id}">Voir la page publique de l’annonce</a>` : ''}</div>
+      ${a.etat === 'brouillon' ? html`<p class="discret">Le message pour le groupe apparaît ici une fois l’annonce en ligne.</p>` : ''}
       </section>
 
       <h2>Photos (${photos.length} / ${PHOTOS_ANNONCE_MAX})</h2>
@@ -191,7 +201,7 @@ export function routesAnnonces(app, { db, horloge, dossierFichiers }) {
     // depot.js réenregistre chaque photo en JPEG : un autre format ne vient que d'un envoi fait sans lui
     if (Buffer.isBuffer(req.body) && req.body.length && typeFichier(req.body)?.mime !== 'image/jpeg')
       throw new Refus(400, 'Seules les photos JPEG sont acceptées ici.');
-    deposer(req, { db, horloge, dossierFichiers }, { annonceId: a.id, imagesSeulement: true, nettoyer: retirerMetadonneesJpeg });
+    deposer(req, { db, horloge, dossierFichiers }, { annonceId: a.id, imagesSeulement: true, nettoyer: nettoyerPhoto });
     res.redirect(302, `/annonces/${a.id}`);
   });
 
