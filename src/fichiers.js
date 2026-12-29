@@ -1,4 +1,4 @@
-// Fichiers déposés (photos des propositions, documents de transport) : rangés hors de public/, sous un nom tiré
+// Fichiers déposés (photos des propositions et des annonces, documents de transport) : rangés hors de public/, sous un nom tiré
 // au hasard, reconnus par leurs premiers octets et jamais par leur nom. Le nom d'origine ne sert qu'à l'affichage.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -40,6 +40,29 @@ export function typeFichier(contenu) {
   return type ? { mime: type.mime, extension: type.extension } : null;
 }
 
+// Retirés d'une photo publiée : APP1 (Exif, dont la position GPS, et XMP), APP13 (IPTC) et les commentaires (COM).
+const METADONNEES_JPEG = new Set([0xe1, 0xed, 0xfe]);
+
+// Parcourt les segments d'un JPEG jusqu'au début de l'image (SOS) et retire ses métadonnées ; tout ce qui suit SOS
+// est recopié tel quel. Un fichier qui n'est pas un JPEG bien formé est rendu sans changement.
+export function retirerMetadonneesJpeg(contenu) {
+  if (contenu[0] !== 0xff || contenu[1] !== 0xd8) return contenu;
+  const gardes = [contenu.subarray(0, 2)];
+  let i = 2;
+  while (contenu[i] === 0xff) {
+    while (contenu[i + 1] === 0xff) i++; // octets de remplissage avant un marqueur
+    const marqueur = contenu[i + 1];
+    if (marqueur === 0xda) return Buffer.concat([...gardes, contenu.subarray(i)]);
+    // avant SOS, seuls viennent des segments avec longueur (C0 à FE, sauf RST0-7, SOI et EOI)
+    if (!(marqueur >= 0xc0 && marqueur <= 0xfe) || (marqueur >= 0xd0 && marqueur <= 0xd9) || i + 4 > contenu.length) return contenu;
+    const fin = i + 2 + contenu.readUInt16BE(i + 2);
+    if (fin < i + 4 || fin > contenu.length) return contenu;
+    if (!METADONNEES_JPEG.has(marqueur)) gardes.push(contenu.subarray(i, fin));
+    i = fin;
+  }
+  return contenu;
+}
+
 // Dernier segment du nom (ni dossier ni lecteur), sans caractère de contrôle, 120 caractères au plus.
 function nettoyerNom(nom, extension) {
   const propre = String(nom ?? '').split(/[\\/]/).pop().replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 120);
@@ -47,8 +70,8 @@ function nettoyerNom(nom, extension) {
 }
 
 // Tout est contrôlé avant d'écrire quoi que ce soit : un fichier refusé ne laisse rien sur le disque.
-export function enregistrerFichier(db, dossier, { contenu, nomOrigine, deposePar, offreId = null, pieceId = null, aujourdhui,
-  imagesSeulement = false, anglais = false }) {
+export function enregistrerFichier(db, dossier, { contenu, nomOrigine, deposePar, offreId = null, pieceId = null, annonceId = null,
+  aujourdhui, imagesSeulement = false, anglais = false }) {
   const textes = MESSAGES[anglais ? 'en' : 'fr'];
   if (!dossier) throw new Error('Dossier des fichiers non configuré (MT_FILES_DIR).');
   if (!contenu?.length) throw new Refus(400, textes.vide);
@@ -66,9 +89,9 @@ export function enregistrerFichier(db, dossier, { contenu, nomOrigine, deposePar
   fs.mkdirSync(dossier, { recursive: true });
   fs.writeFileSync(chemin, contenu, { flag: 'wx' }); // wx : n'écrase jamais un fichier existant
   try {
-    const id = db.prepare(`INSERT INTO fichiers (nom_stocke, nom_origine, type_mime, taille, offre_id, piece_id, depose_par, depose_le)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(nomStocke, nettoyerNom(nomOrigine, type.extension), type.mime, contenu.length,
-      offreId, pieceId, deposePar, aujourdhui).lastInsertRowid;
+    const id = db.prepare(`INSERT INTO fichiers (nom_stocke, nom_origine, type_mime, taille, offre_id, piece_id, annonce_id, depose_par, depose_le)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(nomStocke, nettoyerNom(nomOrigine, type.extension), type.mime, contenu.length,
+      offreId, pieceId, annonceId, deposePar, aujourdhui).lastInsertRowid;
     return { id: Number(id) };
   } catch (erreur) {
     fs.rmSync(chemin, { force: true });

@@ -11,7 +11,7 @@ const NOM_ROLE = Object.fromEntries(ROLES);
 // Où un compte laisse sa trace : par son identifiant (texte) ou par son numéro.
 const TRACES_IDENTIFIANT = [['mouvements', 'saisi_par'], ['mouvements', 'annule_par'], ['penalites', 'saisi_par'], ['relances', 'par'],
   ['documents', 'par'], ['etapes', 'par'], ['eta_historique', 'par'], ['ristournes', 'saisi_par'], ['matelas_ventes', 'saisi_par'],
-  ['versements_fournisseur', 'saisi_par'], ['pieces', 'maj_par']];
+  ['versements_fournisseur', 'saisi_par'], ['pieces', 'maj_par'], ['annonces', 'par'], ['demandes', 'traitee_par']];
 const TRACES_NUMERO = [['offres', 'fournisseur_id'], ['fichiers', 'depose_par'], ['frais_transporteur', 'saisi_par']];
 // La page « Mon mot de passe » sert aussi aux partenaires, qui la lisent en anglais.
 const MOT_DE_PASSE = {

@@ -103,6 +103,21 @@ CREATE TABLE IF NOT EXISTS documents (
 CREATE TABLE IF NOT EXISTS catalogue (
   id INTEGER PRIMARY KEY, marque TEXT NOT NULL, modele TEXT NOT NULL, version TEXT, annee INTEGER,
   achat INTEGER NOT NULL, transport INTEGER NOT NULL, notes TEXT);
+-- Voitures à vendre sur la page publique /a-vendre : prix en francs CFA, tout compris. par = identifiant de l'auteur.
+CREATE TABLE IF NOT EXISTS annonces (
+  id INTEGER PRIMARY KEY, marque TEXT NOT NULL, modele TEXT NOT NULL, version TEXT, annee INTEGER, kilometrage INTEGER,
+  couleur TEXT, energie_boite TEXT, description TEXT,
+  prix INTEGER NOT NULL CHECK (prix > 0),
+  a_la_commande INTEGER CHECK (a_la_commande IS NULL OR (a_la_commande > 0 AND a_la_commande <= prix)),
+  etat TEXT NOT NULL DEFAULT 'brouillon' CHECK (etat IN ('brouillon','en_ligne','reservee','vendue','retiree')),
+  vehicule_id INTEGER REFERENCES vehicules(id), cree_le TEXT NOT NULL, par TEXT NOT NULL);
+-- Demandes envoyées par les visiteurs depuis une annonce, avec le numéro tel que tapé. Aucune adresse IP n'est gardée.
+CREATE TABLE IF NOT EXISTS demandes (
+  id INTEGER PRIMARY KEY, annonce_id INTEGER NOT NULL REFERENCES annonces(id),
+  nom TEXT NOT NULL, telephone TEXT NOT NULL, message TEXT,
+  etat TEXT NOT NULL DEFAULT 'nouvelle' CHECK (etat IN ('nouvelle','validee','refusee')), recue_le TEXT NOT NULL,
+  client_id INTEGER REFERENCES clients(id), commande_id INTEGER REFERENCES commandes(id),
+  traitee_le TEXT, traitee_par TEXT, motif_refus TEXT);
 -- Comptes partenaires. Propositions de voitures du fournisseur (prix en wons, jamais vus par la collaboratrice).
 CREATE TABLE IF NOT EXISTS offres (
   id INTEGER PRIMARY KEY, fournisseur_id INTEGER NOT NULL REFERENCES utilisateurs(id),
@@ -130,7 +145,9 @@ CREATE TABLE IF NOT EXISTS fichiers (
   id INTEGER PRIMARY KEY, nom_stocke TEXT NOT NULL UNIQUE, nom_origine TEXT NOT NULL,
   type_mime TEXT NOT NULL, taille INTEGER NOT NULL,
   offre_id INTEGER REFERENCES offres(id), piece_id INTEGER REFERENCES pieces(id),
-  depose_par INTEGER NOT NULL REFERENCES utilisateurs(id), depose_le TEXT NOT NULL, supprime_le TEXT);
+  depose_par INTEGER NOT NULL REFERENCES utilisateurs(id), depose_le TEXT NOT NULL, supprime_le TEXT,
+  -- pas d'index ici : sur une base d'avant, cette colonne n'est ajoutée (src/db.js) qu'après ce fichier
+  annonce_id INTEGER REFERENCES annonces(id));
 -- Comptes sur lesquels quelqu'un a essayé 30 mots de passe faux en 15 minutes : affiché à l'administrateur sur
 -- Aujourd'hui. Une ligne au plus par compte et par quart d'heure, effacée après 30 jours.
 CREATE TABLE IF NOT EXISTS alertes_connexion (

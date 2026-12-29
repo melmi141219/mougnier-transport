@@ -45,3 +45,46 @@ test('base d’avant le prix d’achat d’abord : colonnes ajoutées et prix d�
   db.close();
   fs.rmSync(dossier, { recursive: true, force: true });
 });
+
+test('base d’avant le catalogue public : annonces, demandes et fichiers.annonce_id ajoutés une seule fois', () => {
+  const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-annonces-'));
+  const fichier = path.join(dossier, 'ancienne.db');
+  let db = ouvrirBase(fichier);
+  db.exec('DROP TABLE demandes; DROP TABLE annonces; ALTER TABLE fichiers DROP COLUMN annonce_id;'); // l'ancien schéma
+  db.prepare("INSERT INTO utilisateurs (identifiant, nom, role, mot_de_passe) VALUES ('eric', 'Eric', 'admin', 'x')").run();
+  db.prepare(`INSERT INTO fichiers (nom_stocke, nom_origine, type_mime, taille, depose_par, depose_le)
+    VALUES ('a.jpg', 'a.jpg', 'image/jpeg', 1, 1, '2026-11-10')`).run();
+  db.close();
+
+  const version = db => db.prepare('PRAGMA schema_version').get().schema_version;
+  db = ouvrirBase(fichier);
+  assert.deepEqual(db.prepare("SELECT name FROM sqlite_master WHERE name IN ('annonces', 'demandes') ORDER BY name").all().map(t => t.name),
+    ['annonces', 'demandes']);
+  assert.equal(db.prepare('SELECT annonce_id FROM fichiers').get().annonce_id, null); // le fichier d'avant est gardé
+  assert.throws(() => db.prepare('UPDATE fichiers SET annonce_id = 999').run(), /FOREIGN KEY/);
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+  const avant = version(db);
+  db.close();
+
+  db = ouvrirBase(fichier); // seconde ouverture : rien ne change
+  assert.equal(version(db), avant);
+  db.close();
+  fs.rmSync(dossier, { recursive: true, force: true });
+});
+
+test('annonces et demandes : prix nul, avance au-dessus du prix et état inconnu refusés', () => {
+  const db = ouvrirBase(':memory:');
+  db.prepare("INSERT INTO annonces (marque, modele, prix, cree_le, par) VALUES ('Kia', 'Picanto', 3500000, '2026-11-10', 'eric')").run();
+  assert.equal(db.prepare('SELECT etat FROM annonces').get().etat, 'brouillon');
+  const annonce = (prix, aLaCommande, etat = 'en_ligne') => db.prepare(`INSERT INTO annonces (marque, modele, prix, a_la_commande, etat, cree_le, par)
+    VALUES ('Kia', 'Picanto', ?, ?, ?, '2026-11-10', 'eric')`).run(prix, aLaCommande, etat);
+  annonce(3500000, 3500000); // avance égale au prix : acceptée
+  for (const [prix, aLaCommande, etat] of [[0, null], [-1, null], [3500000, 3500001], [3500000, 0], [3500000, null, 'perdue']])
+    assert.throws(() => annonce(prix, aLaCommande, etat), /CHECK/, `${prix} ${aLaCommande} ${etat}`);
+
+  db.prepare("INSERT INTO demandes (annonce_id, nom, telephone, recue_le) VALUES (1, 'Client Essai', '066123456', '2026-11-10')").run();
+  assert.equal(db.prepare('SELECT etat FROM demandes').get().etat, 'nouvelle');
+  assert.throws(() => db.prepare("INSERT INTO demandes (annonce_id, nom, telephone, etat, recue_le) VALUES (1, 'X', '066123456', 'perdue', '2026-11-10')").run(), /CHECK/);
+  assert.throws(() => db.prepare("INSERT INTO demandes (annonce_id, nom, telephone, recue_le) VALUES (999, 'X', '066123456', '2026-11-10')").run(), /FOREIGN KEY/);
+  db.close();
+});

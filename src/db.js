@@ -34,6 +34,7 @@ const COLONNES_AJOUTEES = [
   // voitures déjà sous contrat : leur prix d'achat se fige avec leur prix ; un forfait attend le montant saisi par Eric
   ['vehicules', 'verrou_achat', 'INTEGER', `UPDATE vehicules SET verrou_achat = MIN(COALESCE(achat, 0), verrou_hors_douane)
     WHERE verrou_hors_douane IS NOT NULL AND forfait IS NULL`],
+  ['fichiers', 'annonce_id', 'INTEGER REFERENCES annonces(id)'],
 ];
 
 // Base créée avant les comptes partenaires : sa table utilisateurs n'accepte que deux rôles, et SQLite ne sait pas

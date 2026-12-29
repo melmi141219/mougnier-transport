@@ -9,7 +9,9 @@ import { Refus, entier } from '../saisie.js';
 // Un fichier par requête, envoyé tel quel par public/depot.js, quel que soit son type déclaré.
 export const lireDepot = express.raw({ type: () => true, limit: '16mb' });
 
-export function deposer(req, { db, horloge, dossierFichiers }, { offreId = null, pieceId = null, imagesSeulement = false } = {}) {
+// nettoyer : Buffer -> Buffer appliqué au fichier avant l'enregistrement (retirerMetadonneesJpeg pour une photo d'annonce).
+export function deposer(req, { db, horloge, dossierFichiers },
+  { offreId = null, pieceId = null, annonceId = null, imagesSeulement = false, nettoyer = null } = {}) {
   const anglais = estPartenaire(req.utilisateur);
   const entete = req.get('x-nom-fichier');
   let nomOrigine = null;
@@ -18,9 +20,10 @@ export function deposer(req, { db, horloge, dossierFichiers }, { offreId = null,
       throw new Refus(400, anglais ? 'The file name cannot be read.' : 'Le nom du fichier est illisible.');
     }
   }
+  const contenu = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
   return enregistrerFichier(db, dossierFichiers, {
-    contenu: Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0), nomOrigine, deposePar: req.utilisateur.id,
-    offreId, pieceId, aujourdhui: horloge(), imagesSeulement, anglais,
+    contenu: nettoyer ? nettoyer(contenu) : contenu, nomOrigine, deposePar: req.utilisateur.id,
+    offreId, pieceId, annonceId, aujourdhui: horloge(), imagesSeulement, anglais,
   });
 }
 
