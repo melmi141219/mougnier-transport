@@ -114,6 +114,23 @@ test('galerie de la fiche : chaque photo entière, et un appui l’ouvre en gran
   await s.fermer();
 });
 
+test('le numéro montré aux visiteurs et dans les messages à copier est celui des Réglages', async () => {
+  const s = await demarrer();
+  const reservee = creerAnnonce(s, { etat: 'reservee' });
+  s.db.prepare("INSERT INTO catalogue (marque, modele, achat, transport) VALUES ('Kia', 'Picanto', 1000000, 500000)").run();
+  const numero = tel => s.db.prepare("UPDATE reglages SET valeur = ? WHERE cle = 'entreprise_tel'").run(tel);
+  numero('066123456');
+  assert.ok((await lire(s, `/a-vendre/${reservee}`)).texte.includes('<a class="telephone" href="https://wa.me/24166123456">+241 66 12 34 56</a>.'));
+  for (const chemin of [`/annonces/${reservee}`, '/catalogue']) {
+    const texte = await (await s.get(chemin, s.collab)).text();
+    assert.match(texte, /MOUGNIER TRANSPORT, \+241 66 12 34 56\."/, chemin);
+    assert.doesNotMatch(texte, /77 22 99 98\."/, chemin);
+  }
+  numero('066123456 / 077229998'); // deux numéros : affichés tels quels, sans lien faux
+  assert.ok((await lire(s, `/a-vendre/${reservee}`)).texte.includes('écrivez-nous sur WhatsApp au 066123456 / 077229998.'));
+  await s.fermer();
+});
+
 test('chaque page publique ramène à la liste, jamais à la page de connexion', async () => {
   const s = await demarrer();
   const enLigne = creerAnnonce(s), reservee = creerAnnonce(s, { etat: 'reservee' });

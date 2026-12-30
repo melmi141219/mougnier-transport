@@ -225,7 +225,8 @@ test('les messages de groupe ne portent ni montant ni nom de client', () => {
 });
 
 test('msgCatalogue annonce le prix rendu à Libreville', () => {
-  const m = msgCatalogue({ libelle: 'Kia Sportage full option', achat: 3300000, transport: 1600000, rendu: 8036000 });
+  const m = msgCatalogue({ libelle: 'Kia Sportage full option', achat: 3300000, transport: 1600000, rendu: 8036000, tel: '066123456' });
+  assert.match(m, /MOUGNIER TRANSPORT, \+241 66 12 34 56\.$/);
   assert.match(m, /Kia Sportage full option/);
   assert.match(m, /8 036 000 F/);
 });

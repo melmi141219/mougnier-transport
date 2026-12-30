@@ -1,6 +1,7 @@
 // Textes WhatsApp. Rien n'est envoyé d'ici : la plateforme les affiche, Eric les envoie.
 import { fcfa, dateFr } from './format.js';
 import { libelleVoiture } from './libelles.js';
+import { afficherNumero } from './telephone.js';
 
 // vehicules : la liste des libellés. Les phrases s'accordent : « votre véhicule (A) » ou « vos véhicules (A, B) ».
 const leurs = vehicules => vehicules.length > 1 ? `vos véhicules (${vehicules.join(', ')})` : `votre véhicule (${vehicules[0]})`;
@@ -145,15 +146,15 @@ export function msgGroupeArrivee({ navire }) {
     + ' Nous écrivons à chaque client en privé pour la suite.';
 }
 
-export function msgCatalogue({ libelle, achat, transport, rendu }) {
+export function msgCatalogue({ libelle, achat, transport, rendu, tel }) {
   return `${libelle} — prix en Corée : ${fcfa(achat)}. Transport : ${fcfa(transport)}.`
-    + ` Rendu à Libreville, dédouané, tous frais compris : ${fcfa(rendu)}. MOUGNIER TRANSPORT, +241 77 22 99 98.`;
+    + ` Rendu à Libreville, dédouané, tous frais compris : ${fcfa(rendu)}. MOUGNIER TRANSPORT, ${afficherNumero(tel)}.`;
 }
 
 // Une voiture à vendre, avec le lien de sa page publique.
-export function msgAnnonceGroupe({ libelle, prix, id }) {
+export function msgAnnonceGroupe({ libelle, prix, id, tel }) {
   return `${libelle} — ${fcfa(prix)} rendu à Libreville, dédouané, tous frais compris.`
-    + ` Photos et commande : https://transport.mougniertech.com/a-vendre/${id}. MOUGNIER TRANSPORT, +241 77 22 99 98.`;
+    + ` Photos et commande : https://transport.mougniertech.com/a-vendre/${id}. MOUGNIER TRANSPORT, ${afficherNumero(tel)}.`;
 }
 
 // Réponse privée à une demande envoyée depuis la page publique.

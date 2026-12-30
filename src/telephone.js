@@ -12,6 +12,12 @@ export function numeroWhatsApp(texte) {
   return null;
 }
 
+// Tel qu'on l'écrit aux clients : 066123456 → +241 66 12 34 56. Un texte qu'on ne sait pas lire reste tel quel.
+export function afficherNumero(telephone) {
+  const numero = numeroWhatsApp(telephone);
+  return numero ? `+${numero.replace(/^241(\d\d)(\d\d)(\d\d)(\d\d)$/, '241 $1 $2 $3 $4')}` : telephone;
+}
+
 export function lienWhatsApp(telephone, texte) {
   const numero = numeroWhatsApp(telephone);
   return numero ? `https://wa.me/${numero}?text=${encodeURIComponent(texte)}` : null;

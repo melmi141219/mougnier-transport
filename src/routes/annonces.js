@@ -1,7 +1,7 @@
 // « À vendre » : les annonces de la page publique /a-vendre (photos, fiche, prix tout compris) et les demandes
 // des visiteurs. Ouvert à tous les comptes internes ; les partenaires sont arrêtés par cloisonnerPartenaires.
 import { html, champ, choix } from '../html.js';
-import { transaction } from '../db.js';
+import { reglage, transaction } from '../db.js';
 import { retirerMetadonneesJpeg, supprimerFichier, typeFichier } from '../fichiers.js';
 import { lireDepot, deposer } from './fichiers.js';
 import { creerVoiture } from './vehicules.js';
@@ -142,7 +142,7 @@ export function routesAnnonces(app, { db, horloge, dossierFichiers }) {
       </dl>
       <div class="actions">${PASSAGES[a.etat].map(vers => html`<form method="post" action="/annonces/${a.id}/etat"${question(vers) ? html` data-confirmer="${question(vers)}"` : ''}>
           <input type="hidden" name="etat" value="${vers}"><button class="bouton${vers === 'en_ligne' && a.etat !== 'reservee' ? '' : ' secondaire'}">${bouton(vers)}</button></form>`)}
-        ${visible(a) ? html`<button type="button" class="bouton secondaire" data-copier="${msgAnnonceGroupe({ libelle: libelleVoiture(a), prix: a.prix, id: a.id })}">Copier le message pour le groupe</button>
+        ${visible(a) ? html`<button type="button" class="bouton secondaire" data-copier="${msgAnnonceGroupe({ libelle: libelleVoiture(a), prix: a.prix, id: a.id, tel: reglage(db, 'entreprise_tel') })}">Copier le message pour le groupe</button>
         <a href="/a-vendre/${a.id}">Voir la page publique de l’annonce</a>` : ''}</div>
       ${a.etat === 'brouillon' ? html`<p class="discret">Le message pour le groupe apparaît ici une fois l’annonce en ligne.</p>` : ''}
       </section>

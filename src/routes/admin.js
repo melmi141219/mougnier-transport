@@ -39,7 +39,7 @@ export function routesAdmin(app, { db, https }) {
       <div class="grille">
         ${champ('Délai de paiement après l’annonce de l’arrivée (jours)', 'delai_jours', reglage(db, 'delai_jours'), { requis: true, aide: 'Article 5.3 du contrat. Passé ce délai, le client est en retard.' })}
         ${champ('Adresse des locaux', 'adresse_locaux', reglage(db, 'adresse_locaux'), { aide: 'Indiquée au client quand il doit apporter la douane.' })}
-        ${champ('Téléphone / WhatsApp de l’entreprise', 'entreprise_tel', reglage(db, 'entreprise_tel'))}
+        ${champ('Téléphone / WhatsApp de l’entreprise', 'entreprise_tel', reglage(db, 'entreprise_tel'), { requis: true, aide: 'Aussi sur la page publique et dans les messages à copier pour le groupe.' })}
         ${champ('Adresse postale', 'entreprise_adresse', reglage(db, 'entreprise_adresse'))}
         ${champ('RCCM', 'rccm', reglage(db, 'rccm'))}
         ${champ('NIF', 'nif', reglage(db, 'nif'))}

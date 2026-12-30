@@ -1,12 +1,13 @@
 // Page publique des voitures à vendre (/a-vendre), ouverte à tous sans connexion : les annonces en ligne ou réservées,
 // leurs photos, et le formulaire de demande. Montée avant exigerConnexion : chaque route répond elle-même, ne pose ni ne lit
-// aucun cookie, et ne lit que des colonnes d'annonces et de fichiers (jamais vehicules, clients, commandes ni offres).
+// aucun cookie, et ne lit que des colonnes d'annonces et de fichiers, et le téléphone de l'entreprise (jamais vehicules, clients, commandes ni offres).
 import fs from 'node:fs';
 import { html, page, champ } from '../html.js';
 import { lireFichier } from '../fichiers.js';
 import { fcfa, milliers } from '../format.js';
 import { libelleVoiture } from '../libelles.js';
-import { numeroWhatsApp } from '../telephone.js';
+import { reglage } from '../db.js';
+import { afficherNumero, numeroWhatsApp } from '../telephone.js';
 import { texte, entier } from '../saisie.js';
 import { cleVisiteur } from './auth.js';
 
@@ -16,12 +17,16 @@ const HEURE_MS = 3600000;
 // Les seules colonnes lues : ni la voiture liée, ni l'auteur de l'annonce.
 const COLONNES = 'id, marque, modele, version, annee, kilometrage, couleur, energie_boite, description, prix, a_la_commande, etat';
 const VISIBLE = "etat IN ('en_ligne', 'reservee')";
-const NUMERO = html`<a class="telephone" href="https://wa.me/24177229998">+241 77 22 99 98</a>`;
 const km = n => `${milliers(n)} km`;
 
 export function routesVitrine(app, { db, horloge, dossierFichiers }) {
   const annonce = id => (id ? db.prepare(`SELECT ${COLONNES} FROM annonces WHERE id = ? AND ${VISIBLE}`).get(id) : undefined);
   const photos = id => db.prepare("SELECT id FROM fichiers WHERE annonce_id = ? AND supprime_le IS NULL AND type_mime LIKE 'image/%' ORDER BY id").all(id);
+  // lu à chaque page : le numéro se change dans Réglages
+  const numeroMT = () => {
+    const tel = reglage(db, 'entreprise_tel'), numero = numeroWhatsApp(tel);
+    return numero ? html`<a class="telephone" href="https://wa.me/${numero}">${afficherNumero(tel)}</a>` : tel;
+  };
   const envois = new Map(); // visiteur → heures de ses demandes enregistrées dans l'heure, en mémoire seulement
 
   // le logo ramène à la liste : « / » mènerait un visiteur à la page de connexion
@@ -63,7 +68,7 @@ export function routesVitrine(app, { db, horloge, dossierFichiers }) {
           <div class="piege" aria-hidden="true"><label>Site web <input type="text" name="site" tabindex="-1" autocomplete="off"></label></div>
           <p class="actions"><button class="bouton">Envoyer ma demande</button></p>
           <p class="discret">Votre demande ne vous engage pas encore : nous vous écrivons sur WhatsApp pour la confirmer et préparer le contrat.</p>
-        </form>` : html`<p>Cette voiture est réservée. D’autres arrivent : écrivez-nous sur WhatsApp au ${NUMERO}.</p>`}
+        </form>` : html`<p>Cette voiture est réservée. D’autres arrivent : écrivez-nous sur WhatsApp au ${numeroMT()}.</p>`}
       </section>
       <p><a href="/a-vendre">Voir les autres voitures</a></p>`);
   };
@@ -80,7 +85,7 @@ export function routesVitrine(app, { db, horloge, dossierFichiers }) {
         ${a.kilometrage != null ? html`<p>${km(a.kilometrage)}</p>` : ''}
         <p class="prix">${fcfa(a.prix)}</p>
         ${a.etat === 'reservee' ? html`<span class="etat">Réservée</span>` : ''}</li>`)}</ul>`
-        : html`<p class="note">Aucune voiture à vendre pour le moment. Écrivez-nous sur WhatsApp au ${NUMERO}.</p>`}`);
+        : html`<p class="note">Aucune voiture à vendre pour le moment. Écrivez-nous sur WhatsApp au ${numeroMT()}.</p>`}`);
   }));
 
   app.get('/a-vendre/merci', garde((req, res) => repondre(res, 200, 'Demande envoyée', html`
@@ -124,10 +129,10 @@ export function routesVitrine(app, { db, horloge, dossierFichiers }) {
     const maintenant = Date.now();
     const recentes = visiteur ? (envois.get(visiteur) ?? []).filter(t => maintenant - t < HEURE_MS) : [];
     if (recentes.length >= DEMANDES_PAR_HEURE)
-      return refus(429, html`Trop de demandes envoyées depuis cette connexion. Réessayez dans une heure, ou écrivez-nous sur WhatsApp au ${NUMERO}.`);
+      return refus(429, html`Trop de demandes envoyées depuis cette connexion. Réessayez dans une heure, ou écrivez-nous sur WhatsApp au ${numeroMT()}.`);
     const jour = horloge();
     if (db.prepare('SELECT COUNT(*) AS n FROM demandes WHERE recue_le = ?').get(jour).n >= DEMANDES_PAR_JOUR)
-      return refus(429, html`Le site reçoit beaucoup de demandes aujourd’hui. Écrivez-nous sur WhatsApp au ${NUMERO}.`);
+      return refus(429, html`Le site reçoit beaucoup de demandes aujourd’hui. Écrivez-nous sur WhatsApp au ${numeroMT()}.`);
     // Double appui, formulaire renvoyé, numéro tapé autrement : une seule demande à traiter par numéro et par voiture.
     // Après les limites : sinon, une fois bloqué, le 303 ou le 429 dirait quel numéro attend déjà cette voiture.
     if (db.prepare("SELECT telephone FROM demandes WHERE annonce_id = ? AND etat = 'nouvelle'").all(a.id)

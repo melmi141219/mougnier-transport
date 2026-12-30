@@ -1,6 +1,7 @@
 // La gamme : les modèles qu'Eric propose, avec leur prix en Corée et le transport habituel.
 import { html, champ } from '../html.js';
 import { prixVehicule } from '../calc.js';
+import { reglage } from '../db.js';
 import { fcfa } from '../format.js';
 import { msgCatalogue } from '../messages.js';
 import { exigerAdmin } from '../auth.js';
@@ -48,7 +49,7 @@ export function routesCatalogue(app, { db }) {
           <td><a href="/catalogue/${l.id}">${libelleVoiture(l)}</a>${l.notes ? html`<br><small class="discret">${l.notes}</small>` : ''}</td>
           <td class="montant">${fcfa(l.achat)}</td><td class="montant">${fcfa(l.transport)}</td><td class="montant"><strong>${fcfa(l.rendu)}</strong></td>
           <td><button type="button" class="bouton secondaire petit"
-            data-copier="${msgCatalogue({ libelle: libelleVoiture(l), achat: l.achat, transport: l.transport, rendu: l.rendu })}">Copier le message</button></td>
+            data-copier="${msgCatalogue({ libelle: libelleVoiture(l), achat: l.achat, transport: l.transport, rendu: l.rendu, tel: reglage(db, 'entreprise_tel') })}">Copier le message</button></td>
         </tr>`)}</tbody>
       </table></div>
       <h2>Ajouter un modèle</h2>
