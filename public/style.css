@@ -109,10 +109,13 @@ p.prix { font-size: 1.25rem; margin: 0 0 .2rem; }
 .photos .fluide { flex: 0 1 21rem; max-width: 100%; align-self: flex-start; }
 .photos .fluide img { display: block; width: 100%; height: auto; border-radius: 4px; border: 1px solid var(--trait); }
 /* Téléphone : les photos défilent de côté (la suivante dépasse), pour que le prix reste sur le premier écran */
-@media (max-width: 599px) {
+@media (max-width: 599px), (max-height: 499px) {
   .galerie { flex-wrap: nowrap; overflow-x: auto; scroll-snap-type: x proximity; }
-  .galerie .fluide { flex: 0 0 85%; scroll-snap-align: start; }
+  .galerie .fluide { flex: 0 0 auto; scroll-snap-align: start; }
+  /* hauteur bornée : une photo en hauteur est plus étroite, au lieu d'étirer la bande et de laisser un vide au-dessus du prix */
+  .galerie .fluide img { width: auto; max-width: 78vw; max-height: 62vmin; }
   .galerie .fluide:only-child { flex-basis: 100%; }
+  .galerie .fluide:only-child img { max-width: 100%; max-height: 75vmin; }
 }
 .formulaire { display: grid; gap: .75rem; max-width: 32rem; }
 .formulaire .actions, .formulaire p { margin: 0; }

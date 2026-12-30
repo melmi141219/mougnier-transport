@@ -105,8 +105,10 @@ test('galerie de la fiche : chaque photo entière, et un appui l’ouvre en gran
     + 'alt="Kia Picanto full option 2019" loading="lazy"></a>'), fiche.texte);
   assert.ok(fiche.texte.includes('<div class="photos galerie">')); // au téléphone, elles défilent de côté : le prix reste en haut
   const css = await (await s.get('/style.css')).text();
-  assert.match(css, /max-width: 599px\) \{\s*\.galerie \{[^}]*overflow-x: auto/);
-  const regles = css.match(/\.photos \.fluide[^{]*\{[^}]*\}/g);
+  assert.match(css, /max-width: 599px\), \(max-height: 499px\) \{\s*\.galerie \{[^}]*overflow-x: auto/); // debout ou couché
+  // la bande a la hauteur de sa plus haute photo : bornée, une photo en hauteur ne laisse pas un vide au-dessus du prix
+  assert.match(css, /max-height: 499px\) \{[^@]*\.galerie \.fluide img \{[^}]*width: auto;[^}]*max-height: \d+vmin/);
+  const regles = css.match(/\.(photos|galerie) \.fluide[^{]*\{[^}]*\}/g);
   assert.ok(regles?.length, 'règle .photos .fluide');
   assert.doesNotMatch(regles.join(''), /aspect-ratio|object-fit/); // une photo en hauteur n'est pas rognée
   await s.fermer();
